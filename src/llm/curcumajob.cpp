@@ -153,6 +153,7 @@ private:
         json controller = json::object();
         controller["method"] = method.toStdString();
         controller["verbosity"] = 2;
+        controller["gpu"] = global.value(QStringLiteral("gpu")).toString(QStringLiteral("none")).toStdString();
 
         // Claude Generated 2026 - charge and unpaired electrons travel on the molecule, as for the
         // wavefunction job; a "charge"/"spin" key of the controller (the assistant's schema)
@@ -249,6 +250,7 @@ private:
         controller["method"] = method.toStdString();
         controller["verbosity"] = 2;
         controller["wf_save"] = path.toStdString();
+        controller["gpu"] = global.value(QStringLiteral("gpu")).toString(QStringLiteral("none")).toStdString();
         if (global.contains(QStringLiteral("scf_max_iterations")))
             controller["scf_max_iterations"] = global.value(QStringLiteral("scf_max_iterations")).toInt();
         const QString restart = global.value(QStringLiteral("wf_restart")).toString();

@@ -12,7 +12,6 @@
 #include "widgets/themeicon.h"
 #include "core/energy_calculators/gpu_plugin.h"
 #include <QJsonArray>
-#include <QSettings>
 #endif
 
 #include "methodcatalog.h"
@@ -31,7 +30,10 @@
 #include <QPushButton>
 #include <QToolButton>
 #include <QMessageBox>
+#include <QResizeEvent>
 #include <QScrollArea>
+#include <QSettings>
+#include <QTimer>
 #include <QStandardItemModel>
 #include <QTableWidget>
 #include <QTableWidgetItem>
@@ -67,11 +69,14 @@ void SimulationControlWidget::setMolecule(
     m_bonds = bonds;
 }
 
-// Claude Generated 2026 - MD Parameters group (extracted from setupUI).
-QGroupBox* SimulationControlWidget::createMdGroup()
+// Claude Generated 2026 (Calculation panel redesign) - MD: the thermometer and the run length
+// stand next to the task (m_mdMain); thermostat, time step, H mass and the optional MD features
+// (ramp, regions, RATTLE, RMSD-MTD, walls) are the task's advanced part (m_mdAdvanced).
+void SimulationControlWidget::createMdWidgets()
 {
-    m_mdGroup = new QGroupBox(tr("MD Parameters"), this);
-    auto* mdOuter = new QHBoxLayout(m_mdGroup);
+    m_mdMain = new QWidget(this);
+    auto* mdOuter = new QHBoxLayout(m_mdMain);
+    mdOuter->setContentsMargins(0, 0, 0, 0);
     mdOuter->setSpacing(8);
 
     // Vertical temperature-colored slider, live-adjustable during a run. Claude Generated 2026.
@@ -81,6 +86,7 @@ QGroupBox* SimulationControlWidget::createMdGroup()
     m_tempSlider->setToolTip(tr("Thermostat target temperature. Editable min/max; the handle stays\n"
                                 "live during a run — drag it to change the temperature on the fly\n"
                                 "(a drag cancels an active global ramp)."));
+    m_tempSlider->setMaximumHeight(190);  // the What row stays compact; the track scales
     auto* tempCol = new QVBoxLayout;
     tempCol->setSpacing(2);
     auto* tempCaption = new QLabel(tr("Temperature"), this);
@@ -89,10 +95,29 @@ QGroupBox* SimulationControlWidget::createMdGroup()
     tempCol->addWidget(m_tempSlider, 1);
     mdOuter->addLayout(tempCol);
 
+    auto* rightCol = new QVBoxLayout;
+    rightCol->setContentsMargins(0, 0, 0, 0);
+    auto* stepsForm = new QFormLayout;
+    stepsForm->setContentsMargins(0, 0, 0, 0);
+    m_stepsSpin = new QSpinBox(this);
+    m_stepsSpin->setRange(10, 10000000);
+    m_stepsSpin->setValue(10000);
+    m_stepsSpin->setSuffix(tr(" steps"));
+    stepsForm->addRow(tr("Total steps:"), m_stepsSpin);
+    rightCol->addLayout(stepsForm);
+    m_mdSummary = new QLabel(this);
+    rightCol->addWidget(m_mdSummary);
+    rightCol->addStretch(1);
+    mdOuter->addLayout(rightCol, 1);
+
+    m_mdAdvanced = new QWidget(this);
+    auto* advLayout = new QVBoxLayout(m_mdAdvanced);
+    advLayout->setContentsMargins(0, 0, 0, 0);
+    advLayout->setSpacing(6);
     auto* mdForm = new QFormLayout;
     m_mdForm = mdForm;
     mdForm->setContentsMargins(0, 0, 0, 0);
-    mdOuter->addLayout(mdForm, 1);
+    advLayout->addLayout(mdForm);
 
     // Thermostat selection (Claude Generated 2026 - curcuma SimpleMD "Thermostat" PARAMs).
     m_thermostatCombo = new QComboBox(this);
@@ -136,13 +161,114 @@ QGroupBox* SimulationControlWidget::createMdGroup()
     m_timestepSpin->setDecimals(1);
     mdForm->addRow(tr("Time step:"), m_timestepSpin);
 
-    m_stepsSpin = new QSpinBox(this);
-    m_stepsSpin->setRange(10, 10000000);
-    m_stepsSpin->setValue(10000);
-    m_stepsSpin->setSuffix(tr(" steps"));
-    mdForm->addRow(tr("Total steps:"), m_stepsSpin);
+    // curcuma reads hydrogen_mass as an integer factor, so the control only offers those.
+    m_hmassSpin = new QDoubleSpinBox(this);
+    m_hmassSpin->setRange(1.0, 5.0);
+    m_hmassSpin->setValue(1.0);
+    m_hmassSpin->setDecimals(0);
+    m_hmassSpin->setSingleStep(1.0);
+    m_hmassSpin->setSuffix(QStringLiteral(" ×"));
+    m_hmassSpin->setToolTip(tr("Hydrogen mass repartitioning (curcuma hydrogen_mass): scales the "
+                               "H mass so larger time steps stay stable. 1 = normal mass, 2-3 are "
+                               "common for faster MD."));
+    mdForm->addRow(tr("H mass factor:"), m_hmassSpin);
 
-    return m_mdGroup;
+    // Optional MD features: one section each, switched in its header.
+    advLayout->addWidget(createTempRampSection());     // curcuma temp_ramp/temp_schedule
+    advLayout->addWidget(createTempRegionSection());   // curcuma temp_regions
+    advLayout->addWidget(createRattleSection());       // curcuma rattle
+    advLayout->addWidget(createRmsdMtdSection());      // curcuma rmsd_mtd
+    advLayout->addWidget(createWallSection());         // curcuma wall_*
+}
+
+// Claude Generated 2026 (Calculation panel redesign) - optimisation: the solver stands next to
+// the task (m_optMain); iteration limit, convergence, held atoms and the drag option are the
+// task's advanced part (m_optAdvanced).
+void SimulationControlWidget::createOptWidgets()
+{
+    m_optMain = new QWidget(this);
+    auto* mainForm = new QFormLayout(m_optMain);
+    mainForm->setContentsMargins(0, 0, 0, 0);
+    // Values from methodcatalog::solvers(): ANCOpt first (default), RFO kept out (signal 11 in
+    // curcuma 443df79f).
+    m_optimizerCombo = new QComboBox(this);
+    for (const methodcatalog::SolverInfo& solver : methodcatalog::solvers())
+        if (solver.offered)
+            m_optimizerCombo->addItem(solver.label, solver.key);
+    m_optimizerCombo->setToolTip(tr("Optimisation algorithm (geometry optimisation only). "
+                                    "ANCOpt is the default. RFO is not offered: it crashes curcuma."));
+    mainForm->addRow(tr("Solver:"), m_optimizerCombo);
+    m_optSummary = new QLabel(this);
+    mainForm->addRow(m_optSummary);
+
+    m_optAdvanced = new QWidget(this);
+    auto* form = new QFormLayout(m_optAdvanced);
+    form->setContentsMargins(0, 0, 0, 0);
+
+    // The optimizer's iteration limit. It shares cfg.steps with the MD step count; buildConfig
+    // reads the field of the current mode.
+    m_maxIterSpin = new QSpinBox(this);
+    m_maxIterSpin->setRange(1, 10000000);
+    m_maxIterSpin->setValue(10000);
+    m_maxIterSpin->setToolTip(tr("Maximum number of optimizer iterations per run "
+                                 "(curcuma max_iterations)."));
+    form->addRow(tr("Max iterations:"), m_maxIterSpin);
+
+    m_convergenceSpin = new QDoubleSpinBox(this);
+    m_convergenceSpin->setRange(1e-8, 1e-1);
+    m_convergenceSpin->setDecimals(8);
+    m_convergenceSpin->setSingleStep(1e-4);
+    m_convergenceSpin->setValue(5e-4);   // curcuma's own default
+    m_convergenceSpin->setToolTip(tr("Gradient norm below which the optimisation is converged. "
+                                     "curcuma's own default is 5e-4; markedly tighter values are "
+                                     "below what the methods resolve, and the run then goes to "
+                                     "its iteration ceiling with the energy long flat."));
+    form->addRow(tr("Gradient tol [Eh/Bohr]:"), m_convergenceSpin);
+
+    // Claude Generated 2026 - The criterion that matches "nothing is changing any
+    // more". It was never written into the controller at all, so it sat at the
+    // engine's fallback where nobody could see or adjust it.
+    m_energyConvergenceSpin = new QDoubleSpinBox(this);
+    m_energyConvergenceSpin->setRange(1e-4, 10.0);
+    m_energyConvergenceSpin->setDecimals(4);
+    m_energyConvergenceSpin->setSingleStep(0.05);
+    m_energyConvergenceSpin->setValue(0.1);   // curcuma's own default
+    m_energyConvergenceSpin->setToolTip(tr("Energy change between iterations below which the "
+                                           "optimisation is converged."));
+    form->addRow(tr("Energy tol [kJ/mol]:"), m_energyConvergenceSpin);
+
+    // Claude Generated 2026 - Atoms held in place. "Heavy atoms" relaxes only the
+    // hydrogens: the usual way to bring an X-ray structure to a method's minimum
+    // without moving what the diffraction determined (X-H bonds from X-ray are
+    // systematically short).
+    m_freezeCombo = new QComboBox(this);
+    m_freezeCombo->addItem(tr("None"), QStringLiteral("none"));
+    m_freezeCombo->addItem(tr("Heavy atoms (relax H only)"), QStringLiteral("heavy"));
+    m_freezeCombo->addItem(tr("Hydrogens"), QStringLiteral("hydrogens"));
+    m_freezeCombo->addItem(tr("Selection"), QStringLiteral("selection"));
+    m_freezeCombo->setToolTip(tr("Atoms that keep their position during the optimisation"));
+    form->addRow(tr("Hold atoms:"), m_freezeCombo);
+    m_freezeEdit = new QLineEdit(this);
+    m_freezeEdit->setPlaceholderText(tr("e.g. 1:20,F2 (one-based)"));
+    m_freezeEdit->setToolTip(tr("Atoms to hold, in curcuma's selection grammar: 1:20 is the first "
+                                "twenty atoms, F2 the second fragment"));
+    m_freezeEdit->setEnabled(false);
+    form->addRow(QString(), m_freezeEdit);
+    connect(m_freezeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
+        m_freezeEdit->setEnabled(m_freezeCombo->currentData().toString() == QLatin1String("selection"));
+    });
+
+    // Claude Generated 2026 - Opt-in: keep the force-field parameters/topology
+    // fixed while interactively dragging atoms during a geometry optimization.
+    // When on (default), keep-alive restarts reuse the existing FF and only move
+    // atoms (no rebuild from the grab-distorted geometry — faster, crash-free).
+    // When off, each restart rebuilds the FF from the current geometry (adaptive).
+    m_optKeepParamsCheck = new QCheckBox(tr("Keep parameters while dragging"), this);
+    m_optKeepParamsCheck->setChecked(true);
+    m_optKeepParamsCheck->setToolTip(tr("Interactive Opt: keep the force-field parameters/topology fixed "
+                                        "across keep-alive restarts instead of rebuilding them from the "
+                                        "(grab-distorted) geometry. Recommended on."));
+    form->addRow(QString(), m_optKeepParamsCheck);
 }
 
 // Claude Generated 2026 - RMSD Metadynamics group (extracted from setupUI).
@@ -393,63 +519,154 @@ CollapsibleSection* SimulationControlWidget::createWallSection()
     return m_wallSection;
 }
 
-// Claude Generated 2026 - Method group: the basic parameters shared by MD and
-// optimization (curcuma tier "primary": method, optimizer, charge, spin).
-QGroupBox* SimulationControlWidget::createMethodGroup()
+// Claude Generated 2026 (Calculation panel redesign) - How: the method, then charge and unpaired
+// electrons where the method uses them; GFN-FF topology and the reactive parameters behind the
+// row's Advanced toggle.
+QWidget* SimulationControlWidget::createHowBlock()
 {
-    auto* methodGroup = new QGroupBox(tr("Method"), this);
-    auto* methodForm = new QFormLayout(methodGroup);
-    m_methodForm = methodForm;
+    auto* block = new QWidget(this);
+    auto* column = new QVBoxLayout(block);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(4);
 
-    // Claude Generated 2026 (WP compute unification U2) - filled per task by rebuildMethodCombo():
-    // every method this curcuma has compiled in that suits the task (methodcatalog.h).
+    // Filled per task by rebuildMethodCombo(): every method this curcuma has compiled in that
+    // suits the task (methodcatalog.h).
     m_methodCombo = new QComboBox(this);
+    m_methodCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_methodCombo->setMinimumContentsLength(8);
     m_methodCombo->setToolTip(tr("Energy method. Only methods this build of curcuma provides and that "
                                  "suit the task are listed: MD and optimisation need forces, orbitals "
                                  "need GFN1/GFN2."));
-    methodForm->addRow(tr("Method:"), m_methodCombo);
+    auto* methodLabel = new QLabel(tr("Method:"), this);
+    methodLabel->setObjectName(QStringLiteral("calcRowLabel"));
+    auto* methodRow = new QHBoxLayout;
+    methodRow->setContentsMargins(0, 0, 0, 0);
+    methodRow->addWidget(methodLabel);
+    methodRow->addWidget(m_methodCombo, 1);
+    column->addLayout(methodRow);
 
-    // Claude Generated 2026 (WP compute unification U0) - the solver sits directly under the
-    // method (it was below Compute on and the server rows, easy to miss). Values from
-    // methodcatalog::solvers(): RFO is kept out (signal 11 in curcuma 443df79f), "auto" says
-    // that curcuma takes L-BFGS++ for it.
-    m_optimizerCombo = new QComboBox(this);
-    for (const methodcatalog::SolverInfo& solver : methodcatalog::solvers())
-        if (solver.offered)
-            m_optimizerCombo->addItem(solver.label, solver.key);
-    m_optimizerCombo->setToolTip(tr("Optimisation algorithm (geometry optimisation only). "
-                                    "Auto is L-BFGS++ in this curcuma. RFO is not offered: it crashes curcuma."));
-    methodForm->addRow(tr("Solver:"), m_optimizerCombo);
-    // Claude Generated 2026 - The optimizer's iteration limit. It shares cfg.steps with
-    // the MD step count; buildConfig reads the field of the current mode.
-    m_maxIterSpin = new QSpinBox(this);
-    m_maxIterSpin->setRange(1, 10000000);
-    m_maxIterSpin->setValue(10000);
-    m_maxIterSpin->setToolTip(tr("Maximum number of optimizer iterations per run "
-                                 "(curcuma max_iterations)."));
-    methodForm->addRow(tr("Max iterations:"), m_maxIterSpin);
-
-    // Claude Generated 2026 - curcuma primary parameters, used by MD and optimization.
+    // curcuma primary parameters. Each field is shown only for a method that uses it.
     m_chargeSpin = new QSpinBox(this);
     m_chargeSpin->setRange(-20, 20);
     m_chargeSpin->setToolTip(tr("Total charge of the system (curcuma charge)."));
-    methodForm->addRow(tr("Charge:"), m_chargeSpin);
-
     m_spinSpin = new QSpinBox(this);
     m_spinSpin->setRange(0, 20);
     m_spinSpin->setToolTip(tr("Number of unpaired electrons (curcuma spin): 0 = singlet, "
                               "1 = doublet, 2 = triplet."));
-    methodForm->addRow(tr("Unpaired electrons:"), m_spinSpin);
+    auto labelled = [this](const QString& text, QSpinBox* spin) {
+        auto* box = new QWidget(this);
+        auto* row = new QHBoxLayout(box);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(4);
+        auto* label = new QLabel(text, box);
+        label->setToolTip(spin->toolTip());
+        row->addWidget(label);
+        row->addWidget(spin);
+        return box;
+    };
+    m_chargeBox = labelled(tr("Charge:"), m_chargeSpin);
+    m_spinBox = labelled(tr("Unpaired electrons:"), m_spinSpin);
+    auto* chargeRow = new QHBoxLayout;
+    chargeRow->setContentsMargins(0, 0, 0, 0);
+    chargeRow->addWidget(m_chargeBox);
+    chargeRow->addSpacing(8);
+    chargeRow->addWidget(m_spinBox);
+    chargeRow->addStretch(1);
+    column->addLayout(chargeRow);
 
-
-    // Claude Generated 2026 (U2) - one line when the method ignores what is set above.
+    // One line when the method ignores what is set (the field may be hidden then); "set to 0"
+    // clears the ignored values.
     m_chargeSpinWarning = new QLabel(this);
     m_chargeSpinWarning->setWordWrap(true);
     m_chargeSpinWarning->setStyleSheet(QStringLiteral("color: #c05000;"));
-    methodForm->addRow(m_chargeSpinWarning);
-    m_methodForm->setRowVisible(m_chargeSpinWarning, false);
+    m_chargeSpinWarning->setVisible(false);
+    connect(m_chargeSpinWarning, &QLabel::linkActivated, this, [this](const QString&) {
+        if (m_chargeBox->isHidden())
+            m_chargeSpin->setValue(0);
+        if (m_spinBox->isHidden())
+            m_spinSpin->setValue(0);
+    });
+    column->addWidget(m_chargeSpinWarning);
+
+    m_howAdvanced = new QWidget(this);
+    auto* advColumn = new QVBoxLayout(m_howAdvanced);
+    advColumn->setContentsMargins(0, 0, 0, 0);
+    m_howAdvancedForm = new QFormLayout;
+    m_howAdvancedForm->setContentsMargins(0, 0, 0, 0);
+    // GFN-FF topology mode selector
+    m_topologyModeCombo = new QComboBox(this);
+    m_topologyModeCombo->addItem(tr("Default (adaptive)"), "auto");
+    m_topologyModeCombo->addItem(tr("Constant (fixed)"), "constant");
+    m_topologyModeCombo->addItem(tr("Reactive (bonds form and break)"), "react");
+    m_topologyModeCombo->setToolTip(tr("GFN-FF topology mode: Default recalculates topology when needed, "
+                                       "Constant keeps the initial topology fixed (faster for MD), "
+                                       "Reactive re-detects bonds during MD and rebuilds the bonded terms "
+                                       "when bonds form or break (NVT only)"));
+    m_howAdvancedForm->addRow(tr("Topology:"), m_topologyModeCombo);
+    advColumn->addLayout(m_howAdvancedForm);
+    advColumn->addWidget(createReactiveGroup());   // MD, GFN-FF, Topology = Reactive
+    m_howToggle = makeAdvancedToggle(m_howAdvanced, QStringLiteral("howAdvanced"));
+    methodRow->addWidget(m_howToggle);
+    column->addWidget(m_howAdvanced);
+    return block;
+}
+
+// Claude Generated 2026 (Calculation panel redesign) - Do: ▶ ⏸ ⏭ ■ and the computer the run
+// happens on; the computer moves to a line of its own when the dock is narrow (layoutDoRow).
+// Run options, GPU, output files, server rows and the grab force are the row's advanced part.
+QWidget* SimulationControlWidget::createDoBar()
+{
+    auto* bar = new QWidget(this);
+    bar->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    auto* column = new QVBoxLayout(bar);
+    column->setContentsMargins(0, 2, 0, 2);
+    column->setSpacing(2);
+    m_doRow1 = new QHBoxLayout;
+    m_doRow1->setContentsMargins(0, 0, 0, 0);
+    m_doRow1->setSpacing(2);
+
+    auto makeToolButton = [this](const QString& text, const QString& tooltip) {
+        auto* b = new QToolButton(this);
+        b->setText(text);
+        b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        b->setAutoRaise(false);
+        b->setFixedWidth(34);
+        b->setFixedHeight(28);
+        b->setToolTip(tooltip);
+        return b;
+    };
+    m_startBtn = makeToolButton(QStringLiteral("▶"), tr("Start auto-run (Space)"));
+    m_pauseBtn = makeToolButton(QStringLiteral("⏸"), tr("Pause / resume auto-run"));
+    m_stepBtn = makeToolButton(QStringLiteral("⏭"), tr("Step once (one MD step / one Opt iteration)"));
+    m_stopBtn = makeToolButton(QStringLiteral("■"), tr("Stop"));
+    m_pauseBtn->setEnabled(false);
+    m_stopBtn->setEnabled(false);
+    m_stepBtn->setEnabled(false);  // enabled only when no run is in progress
+    m_doRow1->addWidget(m_startBtn);
+    m_doRow1->addWidget(m_pauseBtn);
+    m_doRow1->addWidget(m_stepBtn);
+    m_doRow1->addWidget(m_stopBtn);
+    m_doRow1->addSpacing(6);
+
+    m_doRow2Host = new QWidget(bar);
+    m_doRow2 = new QHBoxLayout(m_doRow2Host);
+    m_doRow2->setContentsMargins(0, 0, 0, 0);
+    m_doRow2Host->setVisible(false);
+
+    // "using [CPU|CUDA|ROCm]" follows the computer; it applies to every task.
+    auto* usingLabel = new QLabel(tr("using"), bar);
+    m_gpuCombo = new QComboBox(this);
+    m_gpuCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    m_gpuCombo->setAccessibleName(tr("Compute using"));
 
 #ifdef QURCUMA_REMOTE
+    m_computeHost = new QWidget(bar);
+    auto* computerRow = new QHBoxLayout(m_computeHost);
+    computerRow->setContentsMargins(0, 0, 0, 0);
+    computerRow->setSpacing(2);
+    auto* onLabel = new QLabel(tr("on"), m_computeHost);
+    computerRow->addWidget(onLabel);
+    computerRow->addSpacing(2);
     // Claude Generated 2026 (WP remote compute R2) - where the run happens. A computer is one
     // saved in qurcuma (the + button) with qurcuma-server installed on it; ~/.ssh/config is not
     // read. There is no fallback to this computer when the connection fails.
@@ -467,12 +684,20 @@ QGroupBox* SimulationControlWidget::createMethodGroup()
     m_removeComputer = new QToolButton(this);
     m_removeComputer->setIcon(themeIcon(QStringLiteral("list-remove"), QStyle::SP_TrashIcon));
     m_removeComputer->setAccessibleName(tr("Remove computer"));
-    auto* computerRow = new QHBoxLayout;
+    m_computeCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_computeCombo->setMinimumContentsLength(10);
+    m_computeCombo->setAccessibleName(tr("Compute on"));
     computerRow->addWidget(m_computeCombo, 1);
     computerRow->addWidget(addComputer);
     computerRow->addWidget(m_editComputer);
     computerRow->addWidget(m_removeComputer);
-    methodForm->addRow(tr("Compute on:"), computerRow);
+    computerRow->addSpacing(4);
+    computerRow->addWidget(usingLabel);
+    computerRow->addWidget(m_gpuCombo);
+    // An explicit small minimum: the dock may get narrower than buttons + computer, and
+    // layoutDoRow() then puts the computer on a line of its own instead of holding the width.
+    m_computeHost->setMinimumWidth(80);
+    m_doRow1->addWidget(m_computeHost, 1);
     // Test, edit and remove work on a computer of the list; "This computer" needs none of them.
     auto updateComputerButtons = [this] {
         const QString host = m_computeCombo->currentData().toString();
@@ -487,14 +712,14 @@ QGroupBox* SimulationControlWidget::createMethodGroup()
     m_serverCommandEdit = new QLineEdit(QStringLiteral("qurcuma-server"), this);
     m_serverCommandEdit->setToolTip(tr("Command that starts qurcuma-server on the remote computer "
                                        "(full path, optionally with --root <directory>)."));
-    methodForm->addRow(tr("Server command:"), m_serverCommandEdit);
+    m_doForm->addRow(tr("Server command:"), m_serverCommandEdit);
     m_serverTrajectoryCheck = new QCheckBox(tr("Also write the full trajectory on the server"), this);
     m_serverTrajectoryCheck->setToolTip(tr("The trajectory file on this computer is made from the frames that arrive "
                                            "and can have gaps on a slow connection. This also keeps a complete file in "
                                            "the server's session directory. With an SFTP build, \"Show results in Remote\" "
                                            "opens that directory in the Project panel, Remote segment, where the file can be "
                                            "opened or downloaded."));
-    methodForm->addRow(QString(), m_serverTrajectoryCheck);
+    m_doForm->addRow(QString(), m_serverTrajectoryCheck);
     {
         QSettings settings;
         const QString host = settings.value(QStringLiteral("remote/host")).toString();
@@ -514,6 +739,8 @@ QGroupBox* SimulationControlWidget::createMethodGroup()
         m_updateComputerButtons();
         m_serverTrajectoryCheck->setEnabled(!host.isEmpty());
         refreshGpuChoices();
+        updateAdvancedToggles();   // server rows only for another computer
+        layoutDoRow();
     });
     connect(addComputer, &QToolButton::clicked, this, [this] {
         AddComputerDialog dialog(this);
@@ -554,9 +781,17 @@ QGroupBox* SimulationControlWidget::createMethodGroup()
         QSettings().setValue(QStringLiteral("remote/serverCommand/") + m_computeCombo->currentData().toString(),
             m_serverCommandEdit->text().trimmed());
     });
+#else
+    m_doRow1->addWidget(usingLabel);
+    m_doRow1->addWidget(m_gpuCombo);
+    m_doRow1->addStretch(1);
 #endif
-
-    return methodGroup;
+    m_doToggle = makeAdvancedToggle(m_doAdvanced, QStringLiteral("doAdvanced"));
+    m_doRow1->addWidget(m_doToggle);
+    column->addLayout(m_doRow1);
+    column->addWidget(m_doRow2Host);
+    refreshGpuChoices();  // local plugins, or the remembered computer's backends
+    return bar;
 }
 
 // Claude Generated 2026 - Reactive GFN-FF parameters (curcuma "Reactive" PARAM
@@ -805,107 +1040,76 @@ CollapsibleSection* SimulationControlWidget::createRattleSection()
     return m_rattleSection;
 }
 
-// Claude Generated 2026 - Advanced (UX stage 6 S1): the parameters below curcuma's
-// "primary" tier that are not an optional feature of their own. Collapsed by default;
-// the mode-specific rows are shown by onModeChanged, the topology row by updateMethodRows.
-CollapsibleSection* SimulationControlWidget::createAdvancedSection()
+// Claude Generated 2026 (Calculation panel redesign) - Do advanced: how a run is paced and what
+// it writes (speed, snapshot stride, GPU, trajectory, timing), the server rows of a remote
+// computer (added by createDoBar) and the interactive grab. Collapsed by default.
+QWidget* SimulationControlWidget::createDoAdvanced()
 {
-    auto* section = new CollapsibleSection(tr("Advanced"), this);
-    auto* form = new QFormLayout;
-    m_advancedForm = form;
+    m_doAdvanced = new QWidget(this);
+    auto* column = new QVBoxLayout(m_doAdvanced);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(6);
 
-    m_gpuCombo = new QComboBox(this);
-    refreshGpuChoices();  // local plugins, or a remembered remote host's backends
-    form->addRow(tr("GPU:"), m_gpuCombo);
-
-    // GFN-FF topology mode selector
-    m_topologyModeCombo = new QComboBox(this);
-    m_topologyModeCombo->addItem(tr("Default (adaptive)"), "auto");
-    m_topologyModeCombo->addItem(tr("Constant (fixed)"), "constant");
-    m_topologyModeCombo->addItem(tr("Reactive (bonds form and break)"), "react");
-    m_topologyModeCombo->setToolTip(tr("GFN-FF topology mode: Default recalculates topology when needed, "
-                                       "Constant keeps the initial topology fixed (faster for MD), "
-                                       "Reactive re-detects bonds during MD and rebuilds the bonded terms "
-                                       "when bonds form or break (NVT only)"));
-    form->addRow(tr("Topology:"), m_topologyModeCombo);
-
-    // curcuma reads hydrogen_mass as an integer factor, so the control only offers those.
-    m_hmassSpin = new QDoubleSpinBox(this);
-    m_hmassSpin->setRange(1.0, 5.0);
-    m_hmassSpin->setValue(1.0);
-    m_hmassSpin->setDecimals(0);
-    m_hmassSpin->setSingleStep(1.0);
-    m_hmassSpin->setSuffix(QStringLiteral(" ×"));
-    m_hmassSpin->setToolTip(tr("Hydrogen mass repartitioning (curcuma hydrogen_mass): scales the "
-                               "H mass so larger time steps stay stable. 1 = normal mass, 2-3 are "
-                               "common for faster MD."));
-    form->addRow(tr("H mass factor:"), m_hmassSpin);
-
-    m_convergenceSpin = new QDoubleSpinBox(this);
-    m_convergenceSpin->setRange(1e-8, 1e-1);
-    m_convergenceSpin->setDecimals(8);
-    m_convergenceSpin->setSingleStep(1e-4);
-    m_convergenceSpin->setValue(5e-4);   // curcuma's own default
-    m_convergenceSpin->setToolTip(tr("Gradient norm below which the optimisation is converged. "
-                                     "curcuma's own default is 5e-4; markedly tighter values are "
-                                     "below what the methods resolve, and the run then goes to "
-                                     "its iteration ceiling with the energy long flat."));
-    form->addRow(tr("Gradient tol [Eh/Bohr]:"), m_convergenceSpin);
-
-    // Claude Generated 2026 - The criterion that matches "nothing is changing any
-    // more". It was never written into the controller at all, so it sat at the
-    // engine's fallback where nobody could see or adjust it.
-    m_energyConvergenceSpin = new QDoubleSpinBox(this);
-    m_energyConvergenceSpin->setRange(1e-4, 10.0);
-    m_energyConvergenceSpin->setDecimals(4);
-    m_energyConvergenceSpin->setSingleStep(0.05);
-    m_energyConvergenceSpin->setValue(0.1);   // curcuma's own default
-    m_energyConvergenceSpin->setToolTip(tr("Energy change between iterations below which the "
-                                           "optimisation is converged."));
-    form->addRow(tr("Energy tol [kJ/mol]:"), m_energyConvergenceSpin);
-
-    // Claude Generated 2026 - Atoms held in place. "Heavy atoms" relaxes only the
-    // hydrogens: the usual way to bring an X-ray structure to a method's minimum
-    // without moving what the diffraction determined (X-H bonds from X-ray are
-    // systematically short).
-    m_freezeCombo = new QComboBox(this);
-    m_freezeCombo->addItem(tr("None"), QStringLiteral("none"));
-    m_freezeCombo->addItem(tr("Heavy atoms (relax H only)"), QStringLiteral("heavy"));
-    m_freezeCombo->addItem(tr("Hydrogens"), QStringLiteral("hydrogens"));
-    m_freezeCombo->addItem(tr("Selection"), QStringLiteral("selection"));
-    m_freezeCombo->setToolTip(tr("Atoms that keep their position during the optimisation"));
-    form->addRow(tr("Hold atoms:"), m_freezeCombo);
-    m_freezeEdit = new QLineEdit(this);
-    m_freezeEdit->setPlaceholderText(tr("e.g. 1:20,F2 (one-based)"));
-    m_freezeEdit->setToolTip(tr("Atoms to hold, in curcuma's selection grammar: 1:20 is the first "
-                                "twenty atoms, F2 the second fragment"));
-    m_freezeEdit->setEnabled(false);
-    form->addRow(QString(), m_freezeEdit);
-    connect(m_freezeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
-        m_freezeEdit->setEnabled(m_freezeCombo->currentData().toString() == QLatin1String("selection"));
-    });
-
-    // Claude Generated 2026 - Opt-in: keep the force-field parameters/topology
-    // fixed while interactively dragging atoms during a geometry optimization.
-    // When on (default), keep-alive restarts reuse the existing FF and only move
-    // atoms (no rebuild from the grab-distorted geometry — faster, crash-free).
-    // When off, each restart rebuilds the FF from the current geometry (adaptive).
-    m_optKeepParamsCheck = new QCheckBox(tr("Keep parameters while dragging"), this);
-    m_optKeepParamsCheck->setChecked(true);
-    m_optKeepParamsCheck->setToolTip(tr("Interactive Opt: keep the force-field parameters/topology fixed "
-                                        "across keep-alive restarts instead of rebuilding them from the "
-                                        "(grab-distorted) geometry. Recommended on."));
-    form->addRow(QString(), m_optKeepParamsCheck);
-
+    m_doForm = new QFormLayout;
+    m_doForm->setContentsMargins(0, 0, 0, 0);
+    // Speed and stride (MD/Opt only). For MD the speed throttles the auto-run emit cadence; for
+    // Opt also the Step button's re-arm rate, so "max XXX FPS" holds for click-driven steps.
+    m_fpsLimitSpin = new QSpinBox(this);
+    m_fpsLimitSpin->setRange(1, 240);
+    m_fpsLimitSpin->setValue(30);
+    m_fpsLimitSpin->setSuffix(tr(" fps"));
+    m_fpsLimitSpin->setToolTip(tr("Maximum steps/iterations emitted per second "
+                                  "(throttles the auto-run cadence and the Step button rate)"));
+    m_doForm->addRow(tr("Speed:"), m_fpsLimitSpin);
+    // Auto-snapshot stride: 0 = off, N > 0 = every N steps. Lives here (not in the Snapshots
+    // tab) because it controls how the run produces snapshots.
+    m_strideSpin = new QSpinBox(this);
+    m_strideSpin->setRange(0, 10000);
+    m_strideSpin->setValue(0);
+    m_strideSpin->setSuffix(tr(" steps"));
+    m_strideSpin->setSpecialValueText(tr("off"));
+    m_strideSpin->setToolTip(tr("Automatically take a snapshot every N simulation steps/iterations. 0 = off."));
+    m_doForm->addRow(tr("Snapshot every:"), m_strideSpin);
     m_writeTrjCheck = new QCheckBox(tr("Write .trj.xyz"), this);
-    form->addRow(QString(), m_writeTrjCheck);
-
+    m_doForm->addRow(QString(), m_writeTrjCheck);
     m_perfCheck = new QCheckBox(tr("Performance analysis"), this);
-    form->addRow(QString(), m_perfCheck);
+    m_doForm->addRow(QString(), m_perfCheck);
+    column->addLayout(m_doForm);
 
-    section->setContentLayout(form);
-    section->setExpanded(false);
-    return section;
+    m_grabSection = createGrabSection();
+    column->addWidget(m_grabSection);
+    return m_doAdvanced;
+}
+
+QToolButton* SimulationControlWidget::makeAdvancedToggle(QWidget* content, const QString& key)
+{
+    auto* toggle = new QToolButton(this);
+    toggle->setText(tr("Advanced"));
+    toggle->setCheckable(true);
+    toggle->setAutoRaise(true);
+    toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    toggle->setToolTip(tr("Advanced: show or hide the further settings of this row."));
+    const QString settingsKey = QStringLiteral("ui/calculation/") + key;
+    const bool open = QSettings().value(settingsKey, false).toBool();
+    toggle->setChecked(open);
+    toggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+    content->setVisible(open);
+    connect(toggle, &QToolButton::toggled, this, [this, toggle, content, settingsKey](bool on) {
+        toggle->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
+        content->setVisible(on && !toggle->isHidden());
+        QSettings().setValue(settingsKey, on);
+        if (on && content->parentWidget()) {
+            // Bring the opened part into view inside its scroll area.
+            QTimer::singleShot(0, content, [content] {
+                for (QWidget* w = content->parentWidget(); w; w = w->parentWidget())
+                    if (auto* area = qobject_cast<QScrollArea*>(w)) {
+                        area->ensureWidgetVisible(content, 0, 0);
+                        break;
+                    }
+            });
+        }
+    });
+    return toggle;
 }
 
 // Claude Generated 2026 - Interactive grab (viewer-side force on dragged atoms).
@@ -953,26 +1157,53 @@ CollapsibleSection* SimulationControlWidget::createGrabSection()
     return section;
 }
 
-void SimulationControlWidget::setupUI()
+namespace {
+/// Scroll area whose preferred height is that of its content, so the result area below the Do
+/// row takes only the room it needs and shrinks (and scrolls) when the dock is short.
+/// Claude Generated 2026 (Calculation panel redesign).
+class FitScrollArea : public QScrollArea {
+public:
+    using QScrollArea::QScrollArea;
+    QSize sizeHint() const override
+    {
+        const QSize base = QScrollArea::sizeHint();
+        if (!widget())
+            return base;
+        // Word-wrapped labels: the height at the current width, not at the preferred width.
+        const int w = viewport()->width();
+        const int h = (w > 0 && widget()->hasHeightForWidth()) ? widget()->heightForWidth(w)
+                                                               : widget()->sizeHint().height();
+        return QSize(base.width(), h + 2 * frameWidth());
+    }
+    QSize minimumSizeHint() const override
+    {
+        return QSize(QScrollArea::minimumSizeHint().width(), qMin(sizeHint().height(), 3 * fontMetrics().height()));
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QScrollArea::resizeEvent(event);
+        if (event->oldSize().width() != event->size().width())
+            updateGeometry();   // the wrapped height changes with the width
+    }
+};
+}
+
+// Claude Generated 2026 (Calculation panel redesign) - What: the task and its main setting
+// (Opt: solver; MD: temperature and steps; SP: what it gives), the rest behind Advanced.
+QWidget* SimulationControlWidget::createWhatBlock()
 {
-    auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(4, 4, 4, 4);
-    outer->setSpacing(4);
+    auto* block = new QWidget(this);
+    auto* column = new QVBoxLayout(block);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(4);
 
-    // Scroll container so the dock stays usable at small heights.
-    auto* scroll = new QScrollArea(this);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    auto* inner = new QWidget(scroll);
-    auto* innerLayout = new QVBoxLayout(inner);
-    innerLayout->setContentsMargins(0, 0, 0, 0);
-    innerLayout->setSpacing(6);
-
-    // ---- Simulationssteuerung ----
-    auto* simForm = new QFormLayout;
-    // Claude Generated 2026 (WP compute unification U1) - one Task combo for every calculation
-    // of the panel. Monte Carlo is listed but disabled until curcuma's Casino has a step API.
+    // One Task combo for every calculation of the panel. Monte Carlo is listed but disabled
+    // until curcuma's Casino has a step API (WP compute unification U1).
     m_modeCombo = new QComboBox(this);
+    m_modeCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_modeCombo->setMinimumContentsLength(8);
     m_modeCombo->addItem(tr("Molecular dynamics"),
         static_cast<int>(SimulationConfig::Mode::MolecularDynamics));
     m_modeCombo->addItem(tr("Geometry optimisation"),
@@ -989,131 +1220,100 @@ void SimulationControlWidget::setupUI()
     }
     m_modeCombo->setToolTip(tr("What to calculate: molecular dynamics, a geometry optimisation, or a "
                                "single point (energy, charges and optionally orbitals) of the shown structure."));
-    // Claude Generated 2026 - Recipe ▾ next to the mode: named protocols (recipe.h); the
-    // menu is MainWindow's (setRecipeMenu), shared with Simulation ▸ Recipe.
+    // Recipe ▾ next to the task: named protocols (recipe.h); the menu is MainWindow's
+    // (setRecipeMenu), shared with Simulation ▸ Recipe.
     m_recipeButton = new QToolButton(this);
     m_recipeButton->setText(tr("Recipe"));
     m_recipeButton->setPopupMode(QToolButton::InstantPopup);
     m_recipeButton->setToolTip(tr("Apply a named simulation protocol (mode, temperature control, "
                                   "time step, run length, constraints, bias, walls). Method, "
                                   "charge and unpaired electrons stay as they are."));
-    auto* modeRow = new QHBoxLayout;
-    modeRow->setContentsMargins(0, 0, 0, 0);
-    modeRow->addWidget(m_modeCombo, 1);
-    modeRow->addWidget(m_recipeButton);
-    simForm->addRow(tr("Task:"), modeRow);
-    innerLayout->addLayout(simForm);
+    auto* taskLabel = new QLabel(tr("Task:"), this);
+    taskLabel->setObjectName(QStringLiteral("calcRowLabel"));
+    auto* taskRow = new QHBoxLayout;
+    taskRow->setContentsMargins(0, 0, 0, 0);
+    taskRow->addWidget(taskLabel);
+    taskRow->addWidget(m_modeCombo, 1);
+    taskRow->addWidget(m_recipeButton);
+    column->addLayout(taskRow);
 
-    // ---- Compact icon button bar + state pill (Claude Generated 2026) ----
-    // Replaces the old text+icon row: 5 QToolButtons (Start/Pause/Step/Stop/Save)
-    // take ~32px instead of ~36+text. State pill next to the buttons replaces
-    // the separate "● Modified" / status rows.
-    auto* ctrlRow = new QHBoxLayout;
-    ctrlRow->setSpacing(2);
+    createMdWidgets();
+    createOptWidgets();
+    column->addWidget(m_optMain);
+    column->addWidget(m_mdMain);
+    // Task SP: what it gives with the current method, and where it runs.
+    m_spNoteLabel = new QLabel(this);
+    m_spNoteLabel->setWordWrap(true);
+    m_spNoteLabel->setStyleSheet(QStringLiteral("color: gray; font-size: 11px;"));
+    column->addWidget(m_spNoteLabel);
+    for (QLabel* summary : { m_mdSummary, m_optSummary }) {
+        summary->setWordWrap(true);
+        summary->setStyleSheet(QStringLiteral("color: gray; font-size: 11px;"));
+        summary->setToolTip(tr("Set under Advanced of this row."));
+    }
 
-    auto makeToolButton = [this](const QString& text, const QString& tooltip) {
-        auto* b = new QToolButton(this);
-        b->setText(text);
-        b->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        b->setAutoRaise(false);
-        b->setFixedWidth(34);
-        b->setFixedHeight(28);
-        b->setToolTip(tooltip);
-        return b;
-    };
-    m_startBtn = makeToolButton(QStringLiteral("▶"), tr("Start auto-run (Space)"));
-    m_pauseBtn = makeToolButton(QStringLiteral("⏸"), tr("Pause / resume auto-run"));
-    m_stepBtn = makeToolButton(QStringLiteral("⏭"), tr("Step once (one MD step / one Opt iteration)"));
-    m_stopBtn = makeToolButton(QStringLiteral("■"), tr("Stop"));
-    m_saveBtn = makeToolButton(QStringLiteral("💾"), tr("Save the modified structure"));
-    m_saveBtn->setEnabled(false);  // enabled only when structure is modified
-    m_resetBtn = makeToolButton(QStringLiteral("↩"), tr("Reset to the original structure"));
-    m_resetBtn->setEnabled(false); // enabled when at least one snapshot is available
-    m_pauseBtn->setEnabled(false);
-    m_stopBtn->setEnabled(false);
-    m_stepBtn->setEnabled(false);  // enabled only when no run is in progress
+    m_whatAdvanced = new QWidget(this);
+    auto* advColumn = new QVBoxLayout(m_whatAdvanced);
+    advColumn->setContentsMargins(0, 0, 0, 0);
+    advColumn->setSpacing(6);
+    advColumn->addWidget(m_mdAdvanced);
+    advColumn->addWidget(m_optAdvanced);
+    m_whatToggle = makeAdvancedToggle(m_whatAdvanced, QStringLiteral("whatAdvanced"));
+    taskRow->addWidget(m_whatToggle);
+    column->addWidget(m_whatAdvanced);
+    return block;
+}
 
-    ctrlRow->addWidget(m_startBtn);
-    ctrlRow->addWidget(m_pauseBtn);
-    ctrlRow->addWidget(m_stepBtn);
-    ctrlRow->addWidget(m_stopBtn);
-    ctrlRow->addWidget(m_saveBtn);
-    ctrlRow->addWidget(m_resetBtn);
+// Claude Generated 2026 (Calculation panel redesign) - below the Do row: run state, the
+// modified marker with Save/Reset, the status line, and the results (single point, reaction
+// events of a reactive run, the remote session directory).
+QWidget* SimulationControlWidget::createResultArea()
+{
+    auto* area = new QWidget(this);
+    auto* column = new QVBoxLayout(area);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(4);
 
-    ctrlRow->addSpacing(8);
-
-    // State pill: shows ● Running / ⏸ Paused / ● Finished / ○ Ready
+    auto* stateRow = new QHBoxLayout;
+    stateRow->setSpacing(4);
+    // State pill: ● Running / ⏸ Paused / ● Finished / ○ Ready
     m_stateLabel = new QLabel(this);
     m_stateLabel->setTextFormat(Qt::RichText);
     m_stateLabel->setStyleSheet("color: gray; font-weight: 600;");
-    ctrlRow->addWidget(m_stateLabel);
-
-    ctrlRow->addStretch();
-
-    innerLayout->addLayout(ctrlRow);
-
-    // ---- Modified / Finished / State pill on second row ----
-    auto* statusRow = new QHBoxLayout;
-    statusRow->setSpacing(4);
-
+    stateRow->addWidget(m_stateLabel);
+    stateRow->addSpacing(8);
     m_modifiedLabel = new QLabel(this);
     m_modifiedLabel->setTextFormat(Qt::RichText);
     m_modifiedLabel->setText(
         QStringLiteral("<span style='color:#d35400; font-weight:600;'>● Modified</span>"));
     m_modifiedLabel->setVisible(false);
     m_modifiedLabel->setToolTip(tr("On-screen structure differs from the source file"));
-    statusRow->addWidget(m_modifiedLabel);
+    stateRow->addWidget(m_modifiedLabel);
+    stateRow->addStretch(1);
+    auto makeSmallButton = [this](const QString& text, const QString& tooltip) {
+        auto* b = new QToolButton(this);
+        b->setText(text);
+        b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        b->setFixedSize(30, 26);
+        b->setToolTip(tooltip);
+        return b;
+    };
+    m_saveBtn = makeSmallButton(QStringLiteral("💾"), tr("Save the modified structure"));
+    m_saveBtn->setEnabled(false);  // enabled only when structure is modified
+    m_resetBtn = makeSmallButton(QStringLiteral("↩"), tr("Reset to the original structure"));
+    m_resetBtn->setEnabled(false); // enabled when at least one snapshot is available
+    stateRow->addWidget(m_saveBtn);
+    stateRow->addWidget(m_resetBtn);
+    column->addLayout(stateRow);
 
-    statusRow->addSpacing(8);
-
-    statusRow->addStretch();
-
-    innerLayout->addLayout(statusRow);
-
-    // ---- Speed (FPS) — visible in both modes (Claude Generated 2026) ----
-    // For MD: throttles the auto-run emit cadence. For Opt: throttles the per-
-    // iteration emit cadence AND the Step button's re-arm rate (clickable only
-    // every 1/fpsLimit seconds so "max XXX FPS" is honoured on click-driven
-    // single-step optimisation).
-    // Claude Generated 2026 - Speed and stride live in one container so a single point hides both.
-    m_runOptions = new QWidget(this);
-    auto* runOptionsLayout = new QVBoxLayout(m_runOptions);
-    runOptionsLayout->setContentsMargins(0, 0, 0, 0);
-    runOptionsLayout->setSpacing(6);
-    auto* speedForm = new QFormLayout;
-    m_fpsLimitSpin = new QSpinBox(this);
-    m_fpsLimitSpin->setRange(1, 240);
-    m_fpsLimitSpin->setValue(30);
-    m_fpsLimitSpin->setSuffix(tr(" fps"));
-    m_fpsLimitSpin->setToolTip(tr("Maximum steps/iterations emitted per second "
-                                  "(throttles the auto-run cadence and the Step button rate)"));
-    speedForm->addRow(tr("Speed:"), m_fpsLimitSpin);
-    runOptionsLayout->addLayout(speedForm);
-
-    // Claude Generated 2026 - Auto-snapshot stride: 0 = off, N > 0 = every N steps.
-    // Lives in the Simulation tab (not the Snapshots tab) because it controls
-    // how the simulation produces snapshots, not how the user manages them.
-    auto* strideRow = new QHBoxLayout;
-    strideRow->addWidget(new QLabel(tr("Snapshot every"), this));
-    m_strideSpin = new QSpinBox(this);
-    m_strideSpin->setRange(0, 10000);
-    m_strideSpin->setValue(0);
-    m_strideSpin->setSuffix(tr(" steps"));
-    m_strideSpin->setToolTip(tr("Automatically take a snapshot every N simulation steps/iterations. 0 = off."));
-    strideRow->addWidget(m_strideSpin);
-    strideRow->addStretch();
-    runOptionsLayout->addLayout(strideRow);
-    innerLayout->addWidget(m_runOptions);
-
-    // ---- Per-frame status (separate from state pill) ----
     m_statusLabel = new QLabel(tr("Ready"), this);
     m_statusLabel->setTextFormat(Qt::RichText);
     m_statusLabel->setStyleSheet("color: gray; font-size: 11px;");
     m_statusLabel->setWordWrap(true);
-    innerLayout->addWidget(m_statusLabel);
+    column->addWidget(m_statusLabel);
 #if defined(QURCUMA_REMOTE) && defined(USE_SFTP)
-    // Claude Generated 2026 - after a remote run: open its session directory in the Remote segment of
-    // the Project dock (SFTP browser). Hidden until a run reported its session directory.
+    // After a remote run: open its session directory in the Remote segment of the Project dock
+    // (SFTP browser). Hidden until a run reported its session directory.
     m_showResultsButton = new QPushButton(tr("Show results in Remote"), this);
     m_showResultsButton->setFlat(true);
     m_showResultsButton->setIcon(QIcon::fromTheme(QStringLiteral("folder-remote")));
@@ -1121,8 +1321,90 @@ void SimulationControlWidget::setupUI()
     connect(m_showResultsButton, &QPushButton::clicked, this, [this]() {
         emit showRemoteResultsRequested(m_resultsComputer, m_resultsDir);
     });
-    innerLayout->addWidget(m_showResultsButton, 0, Qt::AlignLeft);
+    column->addWidget(m_showResultsButton, 0, Qt::AlignLeft);
 #endif
+
+    // Single point result (WP compute unification U1).
+    m_spResultBox = new QWidget(this);
+    auto* spColumn = new QVBoxLayout(m_spResultBox);
+    spColumn->setContentsMargins(0, 0, 0, 0);
+    m_spResultLabel = new QLabel(m_spResultBox);
+    m_spResultLabel->setWordWrap(true);
+    m_spResultLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_spResultLabel->hide();
+    spColumn->addWidget(m_spResultLabel);
+    m_spShowOrbitalsButton = new QPushButton(tr("Show in Orbitals panel"), m_spResultBox);
+    m_spShowOrbitalsButton->setFlat(true);
+    m_spShowOrbitalsButton->hide();
+    connect(m_spShowOrbitalsButton, &QPushButton::clicked, this, &SimulationControlWidget::showOrbitalsRequested);
+    spColumn->addWidget(m_spShowOrbitalsButton, 0, Qt::AlignLeft);
+    m_spResultBox->setVisible(false);
+    column->addWidget(m_spResultBox);
+
+    column->addWidget(createReactEventsGroup());  // MD, GFN-FF, Topology = Reactive
+    return area;
+}
+
+void SimulationControlWidget::setupUI()
+{
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(4, 4, 4, 4);
+    outer->setSpacing(2);
+
+    // What and How scroll; the Do row below them never does, so ▶ stays reachable however much
+    // is expanded above.
+    // Both scroll areas are as tall as their content, with the free room below everything: the
+    // Do row follows the rows above it and only sticks to the bottom when they overflow.
+    auto* scroll = new FitScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    m_topScroll = scroll;
+    auto* inner = new QWidget(scroll);
+    auto* innerLayout = new QVBoxLayout(inner);
+    innerLayout->setContentsMargins(0, 0, 0, 0);
+    innerLayout->setSpacing(6);
+    innerLayout->addWidget(createWhatBlock());
+    auto line = [this]() {
+        auto* l = new QFrame(this);
+        l->setFrameShape(QFrame::HLine);
+        l->setFrameShadow(QFrame::Sunken);
+        return l;
+    };
+    innerLayout->addWidget(line());
+    innerLayout->addWidget(createHowBlock());
+    scroll->setWidget(inner);
+    inner->installEventFilter(this);   // a change of its content resizes the area (eventFilter)
+    outer->addWidget(scroll, 0);
+
+    // The row labels "Task:" and "Method:" share one width, so the combos line up.
+    int labelWidth = 0;
+    const auto rowLabels = findChildren<QLabel*>(QStringLiteral("calcRowLabel"));
+    for (QLabel* l : rowLabels)
+        labelWidth = qMax(labelWidth, l->sizeHint().width());
+    for (QLabel* l : rowLabels)
+        l->setFixedWidth(labelWidth);
+
+    outer->addWidget(line());
+    createDoAdvanced();              // before the bar: its toggle and the server rows need it
+    outer->addWidget(createDoBar());
+
+    // Do advanced, then a rule, then state and results: only as tall as the content.
+    m_bottomScroll = new FitScrollArea(this);
+    m_bottomScroll->setWidgetResizable(true);
+    m_bottomScroll->setFrameShape(QFrame::NoFrame);
+    m_bottomScroll->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    auto* bottom = new QWidget(m_bottomScroll);
+    auto* bottomLayout = new QVBoxLayout(bottom);
+    bottomLayout->setContentsMargins(0, 0, 0, 0);
+    bottomLayout->setSpacing(4);
+    bottomLayout->addWidget(m_doAdvanced);
+    bottomLayout->addWidget(line());
+    bottomLayout->addWidget(createResultArea());
+    m_bottomScroll->setWidget(bottom);
+    bottom->installEventFilter(this);   // a change of its content resizes the area (eventFilter)
+    outer->addWidget(m_bottomScroll, 0);
+    outer->addStretch(1);
 
     // Initial state pill
     setState(tr("○ Ready"), "gray");
@@ -1136,35 +1418,67 @@ void SimulationControlWidget::setupUI()
     connect(m_resetBtn, &QToolButton::clicked,
             this, [this]() { emit resetStructureRequested(0); });
 
-    // ---- Basic parameters (curcuma tier "primary") ----
-    innerLayout->addWidget(createMethodGroup());
-    innerLayout->addWidget(createSinglePointGroup());
-    innerLayout->addWidget(createMdGroup());
-
-    // ---- Reactive GFN-FF: parameters + event log (MD, GFN-FF, Topology = Reactive) ----
-    innerLayout->addWidget(createReactiveGroup());
-    innerLayout->addWidget(createReactEventsGroup());
-
-    // ---- Optional MD features: one section each, switched in its header ----
-    innerLayout->addWidget(createTempRampSection());     // curcuma temp_ramp/temp_schedule
-    innerLayout->addWidget(createTempRegionSection());   // curcuma temp_regions
-    innerLayout->addWidget(createRattleSection());       // curcuma rattle
-    innerLayout->addWidget(createRmsdMtdSection());      // curcuma rmsd_mtd
-    innerLayout->addWidget(createWallSection());         // curcuma wall_*
-
-    // ---- Interactive grab, then everything else (collapsed) ----
-    m_grabSection = createGrabSection();
-    innerLayout->addWidget(m_grabSection);
-    innerLayout->addWidget(createAdvancedSection());
-
-    innerLayout->addStretch();
-
-    inner->setLayout(innerLayout);
-    scroll->setWidget(inner);
-    outer->addWidget(scroll);
+    // The task the operator chose last, else a single point (lessons and recipes bring their own).
+    {
+        const int remembered = QSettings().value(QStringLiteral("ui/calculation/task"),
+            static_cast<int>(SimulationConfig::Mode::SinglePoint)).toInt();
+        int index = m_modeCombo->findData(remembered);
+        if (index < 0 || remembered == static_cast<int>(SimulationConfig::Mode::MonteCarlo))
+            index = m_modeCombo->findData(static_cast<int>(SimulationConfig::Mode::SinglePoint));
+        m_modeCombo->setCurrentIndex(index);
+    }
 
     // ---- Connections ----
     setupConnections();
+}
+
+bool SimulationControlWidget::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::LayoutRequest) {
+        if (m_bottomScroll && watched == m_bottomScroll->widget())
+            m_bottomScroll->updateGeometry();
+        if (m_topScroll && watched == m_topScroll->widget())
+            m_topScroll->updateGeometry();
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void SimulationControlWidget::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    layoutDoRow();
+}
+
+void SimulationControlWidget::layoutDoRow()
+{
+    // Narrow dock: the Advanced toggles show their arrow only (the tooltip keeps the name).
+    const bool compact = contentsRect().width() < 400;
+    for (QToolButton* t : { m_whatToggle, m_howToggle, m_doToggle })
+        if (t)
+            t->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+    if (!m_computeHost || !m_doRow1 || !m_doToggle)
+        return;
+    const int buttons = 4 * 34 + 3 * m_doRow1->spacing() + 6;
+    const int need = buttons + m_computeHost->minimumSizeHint().width()
+        + m_doToggle->sizeHint().width() + 4 * m_doRow1->spacing() + 8;
+    const int avail = contentsRect().width() - 8;
+    const bool inRow1 = m_doRow1->indexOf(m_computeHost) >= 0;
+    if (need > avail && inRow1) {
+        m_doRow1->removeWidget(m_computeHost);
+        m_doRow1->insertStretch(m_doRow1->indexOf(m_doToggle), 1);
+        m_doRow2->addWidget(m_computeHost, 1);
+        m_doRow2Host->setVisible(true);
+    } else if (need <= avail && !inRow1) {
+        m_doRow2->removeWidget(m_computeHost);
+        m_doRow2Host->setVisible(false);
+        // drop the stretch that stood in for the computer
+        for (int i = 0; i < m_doRow1->count(); ++i)
+            if (m_doRow1->itemAt(i)->spacerItem() && m_doRow1->itemAt(i)->spacerItem()->expandingDirections() & Qt::Horizontal) {
+                delete m_doRow1->takeAt(i);
+                break;
+            }
+        m_doRow1->insertWidget(m_doRow1->indexOf(m_doToggle), m_computeHost, 1);
+    }
 }
 
 // Claude Generated 2026 - WP T1 rest: signal wiring extracted from setupUI() so the
@@ -1327,33 +1641,20 @@ void SimulationControlWidget::setupConnections()
         connect(m_computeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
             &SimulationControlWidget::updateSinglePointNote);
 #endif
+    // Claude Generated 2026 (Calculation panel redesign) - what a single point gives depends on
+    // the method; the task the operator picks (not one a lesson or recipe sets) is remembered.
+    connect(m_methodCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+        &SimulationControlWidget::updateSinglePointNote);
+    connect(m_modeCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        QSettings().setValue(QStringLiteral("ui/calculation/task"), m_modeCombo->currentData().toInt());
+    });
+    connect(this, &SimulationControlWidget::configChanged, this, &SimulationControlWidget::updateTaskSummary);
 
     updateThermostatRows();
     updateMethodRows();
-    onModeChanged(0);
-}
-
-// Claude Generated 2026 (WP compute unification U1) - task "Single point": where it runs, and the result of the last one.
-QGroupBox* SimulationControlWidget::createSinglePointGroup()
-{
-    m_spGroup = new QGroupBox(tr("Single point"), this);
-    auto* column = new QVBoxLayout(m_spGroup);
-    m_spNoteLabel = new QLabel(m_spGroup);
-    m_spNoteLabel->setWordWrap(true);
-    m_spNoteLabel->setStyleSheet(QStringLiteral("color: gray; font-size: 11px;"));
-    column->addWidget(m_spNoteLabel);
-    m_spResultLabel = new QLabel(m_spGroup);
-    m_spResultLabel->setWordWrap(true);
-    m_spResultLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_spResultLabel->hide();
-    column->addWidget(m_spResultLabel);
-    m_spShowOrbitalsButton = new QPushButton(tr("Show in Orbitals panel"), m_spGroup);
-    m_spShowOrbitalsButton->setFlat(true);
-    m_spShowOrbitalsButton->hide();
-    connect(m_spShowOrbitalsButton, &QPushButton::clicked, this, &SimulationControlWidget::showOrbitalsRequested);
-    column->addWidget(m_spShowOrbitalsButton, 0, Qt::AlignLeft);
-    m_spGroup->setVisible(false);
-    return m_spGroup;
+    onModeChanged(m_modeCombo->currentIndex());
+    updateChargeSpinWarning();
+    updateTaskSummary();
 }
 
 SimulationConfig::Mode SimulationControlWidget::currentTask() const
@@ -1402,29 +1703,116 @@ bool SimulationControlWidget::rebuildMethodCombo(const QString& wanted)
     return m_methodCombo->currentData().toString() != before;
 }
 
+// Claude Generated 2026 (Calculation panel redesign) - a field is shown only when the method uses
+// the value (methodcatalog: not Honoured::No); a value that stays set behind a hidden field is
+// named in the notice line, with a link that sets it to 0, so it is never ignored silently.
 void SimulationControlWidget::updateChargeSpinWarning()
 {
-    if (!m_chargeSpinWarning || !m_methodForm)
+    if (!m_chargeSpinWarning || !m_methodCombo)
         return;
-    const QString text = methodcatalog::chargeSpinWarning(
-        m_methodCombo->currentData().toString(), m_chargeSpin->value(), m_spinSpin->value());
-    m_chargeSpinWarning->setText(text.isEmpty() ? QString() : QStringLiteral("⚠ ") + text);
-    m_methodForm->setRowVisible(m_chargeSpinWarning, !text.isEmpty());
+    const QString key = m_methodCombo->currentData().toString();
+    if (m_chargeBox)
+        m_chargeBox->setVisible(methodcatalog::usesCharge(key));
+    if (m_spinBox)
+        m_spinBox->setVisible(methodcatalog::usesSpin(key));
+    const QString text = methodcatalog::chargeSpinWarning(key, m_chargeSpin->value(), m_spinSpin->value());
+    QStringList hidden;
+    if (m_chargeBox && m_chargeBox->isHidden() && m_chargeSpin->value() != 0)
+        hidden << tr("charge %1").arg(m_chargeSpin->value() > 0 ? QStringLiteral("+%1").arg(m_chargeSpin->value())
+                                                                : QString::number(m_chargeSpin->value()));
+    if (m_spinBox && m_spinBox->isHidden() && m_spinSpin->value() != 0)
+        hidden << tr("%n unpaired electron(s)", nullptr, m_spinSpin->value());
+    QString html;
+    if (!hidden.isEmpty())
+        html = tr("Still set: %1. ").arg(hidden.join(tr(" and "))).toHtmlEscaped();
+    if (!text.isEmpty())
+        html += text.toHtmlEscaped();
+    if (!hidden.isEmpty())
+        html += QStringLiteral(" <a href=\"reset\">%1</a>").arg(tr("Set to 0"));
+    m_chargeSpinWarning->setText(html.isEmpty() ? QString() : QStringLiteral("⚠ ") + html);
+    m_chargeSpinWarning->setVisible(!html.isEmpty());
 }
 
 void SimulationControlWidget::updateSinglePointNote()
 {
     if (!m_spNoteLabel)
         return;
-    QString note = tr("Runs on this computer, in the background; the structure is not changed. "
-                      "GFN1-xTB and GFN2-xTB also show orbitals and electron density. "
-                      "Stop drops the result (curcuma's SCF cannot be interrupted).");
+    const methodcatalog::MethodInfo* m = methodcatalog::find(m_methodCombo ? m_methodCombo->currentData().toString() : QString());
+    QString note = (m && m->orbitals) ? tr("Energy, charges, orbitals and electron density.")
+                                      : tr("Energy and charges.");
+    note += QLatin1Char(' ') + tr("The structure is not changed.");
 #ifdef QURCUMA_REMOTE
     if (m_computeCombo && !m_computeCombo->currentData().toString().isEmpty())
-        note = tr("Single points always run on this computer for now, not on %1.")
-                   .arg(m_computeCombo->currentText()) + QLatin1Char(' ') + note;
+        note += QLatin1Char(' ') + tr("Single points always run on this computer for now, not on %1.")
+                   .arg(m_computeCombo->currentText());
 #endif
     m_spNoteLabel->setText(note);
+    m_spNoteLabel->setToolTip(tr("Runs on this computer, in the background; the structure is not changed. "
+                                 "GFN1-xTB and GFN2-xTB also show orbitals and electron density. "
+                                 "Stop drops the result (curcuma's SCF cannot be interrupted)."));
+}
+
+// Claude Generated 2026 (Calculation panel redesign) - an Advanced toggle is shown only when its
+// part holds something for the current task and method; the part follows the toggle.
+void SimulationControlWidget::updateAdvancedToggles()
+{
+    const SimulationConfig::Mode task = currentTask();
+    const bool isMD = task == SimulationConfig::Mode::MolecularDynamics;
+    const bool isOpt = task == SimulationConfig::Mode::GeometryOptimization;
+    const bool dynamic = isMD || isOpt;
+    const bool gfnff = m_methodCombo && m_methodCombo->currentData().toString() == QLatin1String("gfnff");
+    bool remoteHost = false;
+#ifdef QURCUMA_REMOTE
+    remoteHost = m_computeCombo && !m_computeCombo->currentData().toString().isEmpty();
+    // Server rows only where the task can run on another computer (MD and optimisation).
+    if (m_doForm && m_serverCommandEdit) {
+        m_doForm->setRowVisible(m_serverCommandEdit, dynamic && remoteHost);
+        m_doForm->setRowVisible(m_serverTrajectoryCheck, dynamic && remoteHost);
+    }
+#endif
+    Q_UNUSED(remoteHost);
+    auto apply = [](QToolButton* toggle, QWidget* content, bool has) {
+        if (!toggle || !content)
+            return;
+        toggle->setVisible(has);
+        content->setVisible(has && toggle->isChecked());
+    };
+    apply(m_whatToggle, m_whatAdvanced, dynamic);
+    apply(m_howToggle, m_howAdvanced, dynamic && gfnff);
+    apply(m_doToggle, m_doAdvanced, dynamic);
+}
+
+// Claude Generated 2026 (Calculation panel redesign) - one grey line under the task's main
+// setting with what its Advanced part holds, so a setting there is not out of sight.
+void SimulationControlWidget::updateTaskSummary()
+{
+    if (!m_mdSummary || !m_optSummary)
+        return;
+    const SimulationConfig::Mode task = currentTask();
+    QStringList parts;
+    if (task == SimulationConfig::Mode::MolecularDynamics) {
+        parts << m_thermostatCombo->currentText()
+              << tr("time step %1 fs").arg(m_timestepSpin->value(), 0, 'f', 1);
+        if (m_hmassSpin->value() > 1.0)
+            parts << tr("H mass ×%1").arg(m_hmassSpin->value(), 0, 'f', 0);
+        if (m_tempRampEnableCheck->isChecked())
+            parts << tr("ramp");
+        if (m_tempRegionEnableCheck->isChecked())
+            parts << tr("regions");
+        if (m_rattleEnableCheck->isChecked() && m_rattleSection->isEnabled())
+            parts << tr("RATTLE");
+        if (m_rmsdMtdEnableCheck->isChecked())
+            parts << tr("RMSD metadynamics");
+        if (m_wallEnableCheck->isChecked())
+            parts << tr("walls");
+    } else if (task == SimulationConfig::Mode::GeometryOptimization) {
+        parts << tr("at most %1 iterations").arg(m_maxIterSpin->value())
+              << tr("gradient %1 Eh/Bohr").arg(m_convergenceSpin->value(), 0, 'g', 3);
+        if (m_freezeCombo->currentData().toString() != QLatin1String("none"))
+            parts << tr("holds %1").arg(m_freezeCombo->currentText().toLower());
+    }
+    QLabel* summary = task == SimulationConfig::Mode::MolecularDynamics ? m_mdSummary : m_optSummary;
+    summary->setText(parts.join(QStringLiteral(", ")));
 }
 
 void SimulationControlWidget::setTask(SimulationConfig::Mode task, const QString& method)
@@ -1447,7 +1835,7 @@ void SimulationControlWidget::setSinglePointBusy(bool busy, const QString& statu
     m_stepBtn->setEnabled(false);
     if (m_recipeButton)
         m_recipeButton->setEnabled(!busy);
-    for (QWidget* w : std::initializer_list<QWidget*>{ m_modeCombo, m_methodCombo, m_chargeSpin, m_spinSpin })
+    for (QWidget* w : std::initializer_list<QWidget*>{ m_modeCombo, m_methodCombo, m_chargeSpin, m_spinSpin, m_gpuCombo })
         if (w)
             w->setEnabled(!busy);
 #ifdef QURCUMA_REMOTE
@@ -1499,9 +1887,10 @@ void SimulationControlWidget::updateMethodRows()
     const SimulationConfig::Mode task = currentTask();
     const bool dynamic = task == SimulationConfig::Mode::MolecularDynamics
         || task == SimulationConfig::Mode::GeometryOptimization;
-    if (m_advancedForm && m_topologyModeCombo)
-        m_advancedForm->setRowVisible(m_topologyModeCombo,
-                                      dynamic && m_methodCombo->currentData().toString() == "gfnff");
+    if (m_howAdvancedForm && m_topologyModeCombo)
+        m_howAdvancedForm->setRowVisible(m_topologyModeCombo,
+                                         dynamic && m_methodCombo->currentData().toString() == "gfnff");
+    updateAdvancedToggles();
 }
 
 SimulationConfig SimulationControlWidget::buildConfig() const
@@ -1666,9 +2055,10 @@ void SimulationControlWidget::applyConfig(const SimulationConfig& cfg)
     if (m_optimizerCombo->findData(cfg.optimizer) >= 0)
         selectData(m_optimizerCombo, cfg.optimizer);
     else {
-        // e.g. "native_rfo" from an older lesson: not offered any more (crashes curcuma).
-        selectData(m_optimizerCombo, QStringLiteral("auto"));
-        m_statusLabel->setText(tr("Solver \"%1\" is not offered; using L-BFGS++ (auto).").arg(cfg.optimizer));
+        // "auto" (the former default) or "native_rfo" (crashes curcuma) from an older lesson.
+        selectData(m_optimizerCombo, QStringLiteral("ancopt"));
+        if (cfg.optimizer != QLatin1String("auto"))
+            m_statusLabel->setText(tr("Solver \"%1\" is not offered; using ANCOpt.").arg(cfg.optimizer));
     }
     if (m_tempSlider) m_tempSlider->setValue(cfg.temperature);
     m_timestepSpin->setValue(cfg.timestep);
@@ -1985,7 +2375,8 @@ void SimulationControlWidget::refreshGpuChoices()
     QStringList backends;
 #ifdef QURCUMA_REMOTE
     const QString host = m_computeCombo ? m_computeCombo->currentData().toString() : QString();
-    if (!host.isEmpty()) {
+    // A single point always runs here, so it offers this computer's backends.
+    if (!host.isEmpty() && currentTask() != SimulationConfig::Mode::SinglePoint) {
         const QVariant known = QSettings().value(QStringLiteral("remote/gpu/") + host);
         backends = known.isValid() ? known.toStringList()
                                    : QStringList{ QStringLiteral("cuda"), QStringLiteral("rocm"), QStringLiteral("vulkan") };
@@ -2000,12 +2391,12 @@ void SimulationControlWidget::refreshGpuChoices()
         for (const std::string& b : gpu_plugin::knownBackends())
             if (gpu_plugin::available(b))
                 backends << QString::fromStdString(b);
-        m_gpuCombo->setToolTip(tr("GPU acceleration for force field calculations"));
+        m_gpuCombo->setToolTip(tr("Compute on the CPU or with a GPU backend of curcuma"));
     }
     const QString current = m_gpuCombo->currentData().toString();
     const QSignalBlocker block(m_gpuCombo);
     m_gpuCombo->clear();
-    m_gpuCombo->addItem(tr("CPU (none)"), "none");
+    m_gpuCombo->addItem(tr("CPU"), "none");
     static const QMap<QString, QString> names = { { "cuda", "CUDA" }, { "rocm", "ROCm" }, { "vulkan", "Vulkan" } };
     for (const QString& b : backends)
         m_gpuCombo->addItem(names.value(b, b), b);
@@ -2440,41 +2831,21 @@ void SimulationControlWidget::onModeChanged(int /*index*/)
     const bool isSP = task == SimulationConfig::Mode::SinglePoint;
     const bool dynamic = isMD || isOpt;  // runs in a SimulationBackend, frame by frame
 
-    // Show/hide mode-specific groups, sections and rows (all MD features are curcuma
-    // SimpleMD parameters; the optimizer rows belong to curcumaopt).
-    m_mdGroup->setVisible(isMD);
-    m_rattleSection->setVisible(isMD);
-    m_rmsdMtdSection->setVisible(isMD);
-    m_wallSection->setVisible(isMD);
-    m_tempRampSection->setVisible(isMD);
-    m_tempRegionSection->setVisible(isMD);
-    m_methodForm->setRowVisible(m_optimizerCombo, isOpt);
-    m_methodForm->setRowVisible(m_maxIterSpin, isOpt);
-    m_advancedForm->setRowVisible(m_hmassSpin, isMD);
-    m_advancedForm->setRowVisible(m_convergenceSpin, isOpt);
-    m_advancedForm->setRowVisible(m_energyConvergenceSpin, isOpt);
-    m_advancedForm->setRowVisible(m_freezeCombo, isOpt);
-    m_advancedForm->setRowVisible(m_freezeEdit, isOpt);
-    m_advancedForm->setRowVisible(m_optKeepParamsCheck, isOpt);
-    // Claude Generated 2026 (U1) - a single point has no frames: no speed, stride, grab, GPU
-    // (the in-process job runs on the CPU), trajectory or timing rows.
-    m_advancedForm->setRowVisible(m_gpuCombo, dynamic);
-    m_advancedForm->setRowVisible(m_writeTrjCheck, dynamic);
-    m_advancedForm->setRowVisible(m_perfCheck, dynamic);
-    if (m_runOptions)
-        m_runOptions->setVisible(dynamic);
-    if (m_grabSection)
-        m_grabSection->setVisible(dynamic);
-    if (m_spGroup)
-        m_spGroup->setVisible(isSP);
-#ifdef QURCUMA_REMOTE
-    // Server settings only matter where the task can run remotely (not yet a single point).
-    if (m_serverCommandEdit)
-        m_methodForm->setRowVisible(m_serverCommandEdit, dynamic);
-    if (m_serverTrajectoryCheck)
-        m_methodForm->setRowVisible(m_serverTrajectoryCheck, dynamic);
-#endif
+    // Claude Generated 2026 (Calculation panel redesign) - the task's main setting next to it,
+    // its other settings in the What advanced part; a single point has no frames, so no speed,
+    // stride, grab, trajectory or timing rows
+    // (updateAdvancedToggles hides the Do advanced part).
+    m_mdMain->setVisible(isMD);
+    m_mdAdvanced->setVisible(isMD);
+    m_optMain->setVisible(isOpt);
+    m_optAdvanced->setVisible(isOpt);
+    m_spNoteLabel->setVisible(isSP);
+    if (m_spResultBox)
+        m_spResultBox->setVisible(isSP);
+    updateAdvancedToggles();
+    updateTaskSummary();
     updateSinglePointNote();
+    refreshGpuChoices();
     if (!m_running && !m_spBusy) {
         m_stepBtn->setEnabled(dynamic);
         m_startBtn->setEnabled(task != SimulationConfig::Mode::MonteCarlo);
@@ -2486,10 +2857,6 @@ void SimulationControlWidget::onModeChanged(int /*index*/)
         updateChargeSpinWarning();
     updateMethodRows();
     updateReactEventsVisibility();        // reactive groups are MD + gfnff + react only
-
-    // Speed is visible in both modes (single-step optimisation uses it as a
-    // click-rate cap; MD uses it as the auto-run emit cadence cap).
-    // m_fpsLimitSpin is already a top-level control — no per-mode visibility needed.
 }
 
 // Claude Generated 2026 - Live confinement-wall boundary feedback. count == 0

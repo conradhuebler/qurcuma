@@ -2,6 +2,15 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - Calculation-Panel neu geordnet: What / How / Do
+
+- **Drei Zeilen von oben nach unten**, je mit eigenem "Advanced": What (Aufgabe + Hauptparameter: Opt Solver, MD Thermometer + Schritte, SP eine Zeile, was sie liefert), How (Methode, Ladung, ungepaarte Elektronen), Do (▶ ⏸ ⏭ ■ "on" Rechner); darunter Zustand, Status und Ergebnisse. Zuordnung jedes alten Elements: `docs/WP-compute-unification.md` Abschnitt 7.
+- **Do-Zeile scrollt nie weg** (außerhalb des Scrollbereichs; beide Bereiche so hoch wie ihr Inhalt); bei schmalem Dock steht der Rechner in einer eigenen Zeile.
+- **Tun-Zeile**: CPU/GPU-Auswahl ("using") steht neben dem Rechner und gilt auch für Single Points; ANCOpt ist Standard-Optimierer.
+- **Single Point ist Standard**, solange keine Aufgabe gemerkt ist; die gewählte Aufgabe wird gemerkt (`ui/calculation/task`), Lektionen und Rezepte bringen ihre eigene.
+- **Ladung/Spin nur, wo die Methode sie nutzt** (`methodcatalog::usesCharge/usesSpin`); ein verborgener Wert ≠ 0 wird im Hinweis genannt, mit "Set to 0". Test `test_recipes`.
+- **Geprüft**: Release ohne Warnungen, ctest `-L qurcuma` 17/17, GUI headless (Startzustand, schmal/niedrig, Ladungshinweis, SP GFN2 mit Orbitalen, Recalculate, MD mit Live-Temperatur und Pause, Lektions-JSON-Rundlauf, Rezept, Assistent-Werkzeuge, Serverzeilen). Nicht geprüft: Aussehen durch den Operator, echter Remote-Lauf, VR.
+
 ## Dezember 2026 - Ein Rechen-Panel: Aufgabe, Methode, Löser (WP compute unification U0-U3)
 
 - **Reiter "Simulation" heißt "Calculation"** (Dock-Titel und erster Reiter; objectName `SimulationDock` bleibt), Combo "Task" statt "Mode": Molekulardynamik, Geometrieoptimierung, Single Point, Monte Carlo (sichtbar, gesperrt). `docs/WP-compute-unification.md`

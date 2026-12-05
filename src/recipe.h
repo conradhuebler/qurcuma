@@ -80,11 +80,10 @@ inline QVector<SimulationRecipe> builtIn()
     // (external/curcuma/src/capabilities/curcumaopt.cpp, convergence_preset).
     SimulationConfig relax;
     relax.mode = SimulationConfig::Mode::GeometryOptimization;
-    relax.optimizer = QStringLiteral("auto");
     relax.convergence = 1e-3;
     relax.steps = 1000;
     add(QStringLiteral("Quick relax"),
-        QStringLiteral("Geometry optimization, automatic optimizer, gradient 1e-3 Eh/Bohr, "
+        QStringLiteral("Geometry optimization, ANCOpt, gradient 1e-3 Eh/Bohr, "
                        "at most 1000 iterations (curcuma's loose preset)."), relax);
 
     SimulationConfig md;

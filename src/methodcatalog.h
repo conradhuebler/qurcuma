@@ -113,6 +113,20 @@ inline QStringList offered(SimulationConfig::Mode task,
     return keys;
 }
 
+/// Does the panel show the charge / unpaired-electron field for @p method? Hidden only where
+/// curcuma ignores the value for sure (Honoured::No); "Unclear" stays visible with the warning.
+/// An unknown key shows both. Claude Generated 2026 (Calculation panel redesign).
+inline bool usesCharge(const QString& method)
+{
+    const MethodInfo* m = find(method);
+    return !m || m->charge != Honoured::No;
+}
+inline bool usesSpin(const QString& method)
+{
+    const MethodInfo* m = find(method);
+    return !m || m->spin != Honoured::No;
+}
+
 /// One warning line when @p method ignores (or may ignore) the charge or the unpaired
 /// electrons the panel would pass; empty for a neutral closed-shell system or a method that
 /// uses both.
@@ -148,17 +162,17 @@ struct SolverInfo {
     bool offered;    ///< false: known but kept out of the panel
 };
 
-/// curcuma's optimisers (OptimizerFactory, optimizer_factory.cpp). "auto" is always LBFGS++ in
-/// curcuma 443df79f, so it says so. RFO is not offered: it ends with signal 11 on GFN-FF and
-/// GFN2 (WP section 2); a stored "native_rfo" falls back to auto.
+/// curcuma's optimisers (OptimizerFactory, optimizer_factory.cpp). ANCOpt comes first and is the
+/// default: better suited to interactive optimisation (operator decision). RFO is not offered: it
+/// ends with signal 11 on GFN-FF and GFN2 (WP section 2). A stored "auto" or "native_rfo" falls
+/// back to ANCOpt.
 inline const QVector<SolverInfo>& solvers()
 {
     static const QVector<SolverInfo> rows = {
-        { "auto", "L-BFGS++ (auto)", true },
+        { "ancopt", "ANCOpt", true },
         { "lbfgspp", "L-BFGS++", true },
         { "native_lbfgs", "L-BFGS (native)", true },
         { "native_diis", "DIIS", true },
-        { "ancopt", "ANCOpt", true },
         { "native_rfo", "RFO", false },
     };
     return rows;

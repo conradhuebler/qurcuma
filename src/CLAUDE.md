@@ -23,6 +23,7 @@ Detail per topic lives in `docs/architecture/`; this file keeps rules and entry 
 - Tracked quantities in the chart (`measurements.*`) are a Qt adapter over curcuma geometry functions; no second implementation here. Test `test_measurements`.
 
 ## Interactive simulation
+- Calculation panel layout: rows What (task + main setting) / How (method, charge, spin) / Do (▶ ⏸ ⏭ ■ on computer), each with an Advanced toggle; Do sits outside the scroll area and must stay reachable; task kept in `ui/calculation/task` (default SP). [simulation-gui.md](../docs/architecture/simulation-gui.md)
 - Calculation panel (`SimulationControlWidget`, tab "Calculation"): one Task combo = `SimulationConfig::Mode` {MD, Opt, SP, MC(disabled)}, JSON `mode` "md"/"opt"/"sp"/"mc" (append only). MD/Opt → `SimulationBackend`; SP → `singlePointRequested` → `MainWindow::startSinglePoint` (`CurcumaJob` "sp" or "wavefunction", local only). [WP-compute-unification.md](../docs/WP-compute-unification.md)
 - Methods and solvers per task come from `methodcatalog.h` (capabilities written down once) × curcuma's `MethodFactory::isMethodAvailable`; RFO is not offered (crashes curcuma). A method a task does not offer falls back to GFN-FF with a note. Test `test_recipes`.
 - `SimulationWorker` runs curcuma `SimpleMD`/optimizers on its own thread; the GUI sends only parameters that differ from curcuma defaults (run log, `runlog.h`). Recipes (`recipe.h`) never change the system. Test `test_recipes`.

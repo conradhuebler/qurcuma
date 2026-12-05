@@ -48,7 +48,7 @@ A Qt-based GUI for molecular visualization, interactive simulation, and quantum 
 - XYZ, VTF (with periodic boundary conditions), PDB, MOL2, CIF (read by curcuma; asymmetric unit or unit cell, SHELX disorder parts, a/b/c repeats, unit cell wireframe, thermal ellipsoids)
 
 ### Remote Computing
-- **Compute on another machine**: the Simulation dock runs MD and optimisations on a computer reached by ssh; `qurcuma-server` runs there, positions come back over a forwarded WebSocket. The molecule, live temperature and mouse grab work as for a local run
+- **Compute on another machine**: the Calculation panel runs MD and optimisations on a computer reached by ssh; `qurcuma-server` runs there, positions come back over a forwarded WebSocket. The molecule, live temperature and mouse grab work as for a local run
 - **Add computer** stores address, port and ssh key file and tests the login, the server and a short session step by step
 - **SFTP**: the Project dock browses the files of a saved computer like local ones (needs libssh); the results of a remote run open there
 - Needs the Qt WebSockets module at build time; see Requirements

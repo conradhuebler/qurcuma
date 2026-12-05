@@ -52,7 +52,7 @@ struct SimulationConfig {
 
     Mode mode = Mode::MolecularDynamics;
     QString method = "gfnff";     // Energy method: gfnff / uff / gfn2 / gfn1
-    QString optimizer = "auto";   // Opt algorithm: auto / lbfgspp / native_lbfgs / diis / rfo / ancopt
+    QString optimizer = "ancopt";  // Opt algorithm: ancopt / lbfgspp / native_lbfgs / native_diis
     // Claude Generated 2026 - curcuma primary parameters "charge" and "spin" (MD + Opt).
     // curcuma's spin counts unpaired electrons: 0 = singlet, 1 = doublet, 2 = triplet.
     int charge = 0;

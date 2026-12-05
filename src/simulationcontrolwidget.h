@@ -26,17 +26,18 @@
 class QTableWidget;
 class QMenu;
 class QFormLayout;
+class QHBoxLayout;
 class CollapsibleSection;
 class TemperatureSlider;  // Claude Generated 2026 - vertical temperature-colored slider
 
 /**
- * @brief Dock widget holding every MD/Opt parameter + interactive-grab controls.
+ * @brief The Calculation panel: task, method and run controls for MD, optimisation and single point.
  *
- * Claude Generated - Phase 6 replaces the old SimulationDialog; all knobs (mode,
- * method, temperature, timestep, steps, FPS, GPU, trajectory output,
- * optimization tolerances, and the grab-force α/max-shells/strength triple)
- * live here. MainWindow feeds it atoms+bonds on every molecule change and
- * wires the freshly-spawned worker to the viewer on start.
+ * Claude Generated - Phase 6 replaced the old SimulationDialog. Since the Calculation panel
+ * redesign (Dec 2026) it reads top to bottom: What (task + its main setting), How (method,
+ * charge, spin), Do (▶ ⏸ ⏭ ■ on a computer; never scrolls away), then state and results; each
+ * of the three rows has its own Advanced part. MainWindow feeds it atoms+bonds on every
+ * molecule change and wires the freshly-spawned worker to the viewer on start.
  */
 class SimulationControlWidget : public QWidget {
     Q_OBJECT
@@ -290,15 +291,32 @@ private:
     // add to the scroll layout. UX stage 6 S1: the basic parameters (curcuma tier
     // "primary") sit in the Method and MD groups; every optional feature is a
     // CollapsibleSection with a switch in its header; the rest is in "Advanced".
-    QGroupBox* createMethodGroup();
-    QGroupBox* createSinglePointGroup();   // Claude Generated 2026 - task SP: note and result
+    // Claude Generated 2026 (Calculation panel redesign) - the panel reads top to bottom:
+    // What (task + its main setting), How (method, charge, spin), Do (run buttons + where),
+    // then result/status. Each of the three has its own advanced part behind a toggle.
+    QWidget* createWhatBlock();
+    QWidget* createHowBlock();
+    QWidget* createDoBar();
+    QWidget* createDoAdvanced();
+    QWidget* createResultArea();
+    void createMdWidgets();                // m_mdMain (thermometer, steps) + m_mdAdvanced
+    void createOptWidgets();               // m_optMain (solver) + m_optAdvanced
+    /// "Advanced" toggle of one row; the expand state is kept under ui/calculation/<key>.
+    QToolButton* makeAdvancedToggle(QWidget* content, const QString& key);
+    /// Show each advanced toggle only when its part has something for the task and method.
+    void updateAdvancedToggles();
+    /// One grey line under the task's main setting naming what its advanced part holds.
+    void updateTaskSummary();
+    /// Do row: put the compute target beside the buttons, or on a line of its own when narrow.
+    void layoutDoRow();
     /// Refill the Method combo for the task (methodcatalog::offered), keeping @p wanted (or the
     /// current method) when offered, else GFN-FF or the first entry with a note in the status
     /// line. Signals of the combo are blocked; returns true when the method changed.
     bool rebuildMethodCombo(const QString& wanted = QString());
-    /// The charge/spin line under the method: shown when the method ignores what is set.
+    /// Charge/spin fields only for a method that uses them; the notice line when a value is
+    /// ignored (also when its field is hidden).
     void updateChargeSpinWarning();
-    /// Where a single point runs (always here until WP U5) and the note when a host is chosen.
+    /// What a single point gives with the current method, and where it runs.
     void updateSinglePointNote();
     SimulationConfig::Mode currentTask() const;
     QGroupBox* createReactEventsGroup();   // Claude Generated 2026 - reactive GFN-FF event log
@@ -306,18 +324,18 @@ private:
     /// Show/hide everything that only applies to a reactive GFN-FF MD run, and
     /// lock RATTLE while it is selected. Claude Generated 2026.
     void updateReactEventsVisibility();
-    QGroupBox* createMdGroup();
     CollapsibleSection* createTempRampSection();
     CollapsibleSection* createTempRegionSection();
     CollapsibleSection* createRattleSection();
     CollapsibleSection* createRmsdMtdSection();
     CollapsibleSection* createWallSection();
-    CollapsibleSection* createAdvancedSection();
     CollapsibleSection* createGrabSection();
     /// Show only the thermostat fields the chosen thermostat reads.
     void updateThermostatRows();
     /// Show the GFN-FF topology row only for GFN-FF.
     void updateMethodRows();
+    void resizeEvent(QResizeEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void setRunning(bool running);
     void setState(const QString& label, const QString& color);  // Claude Generated 2026 - state pill
     SimulationConfig buildConfig() const;
@@ -331,9 +349,30 @@ private:
     // --- Mode / method ---
     QComboBox* m_modeCombo = nullptr;
     QToolButton* m_recipeButton = nullptr;  // Claude Generated 2026 - shared recipe menu
-    QFormLayout* m_methodForm = nullptr;    // Method group (method, optimizer, charge, spin)
-    QFormLayout* m_mdForm = nullptr;        // MD group (thermostat rows, time step, steps)
-    QFormLayout* m_advancedForm = nullptr;  // Advanced section (mode-specific rows)
+    QFormLayout* m_mdForm = nullptr;        // MD advanced (thermostat rows, time step, H mass)
+    QFormLayout* m_howAdvancedForm = nullptr;  // How advanced (GFN-FF topology)
+    QFormLayout* m_doForm = nullptr;        // Do advanced (GPU, trajectory, timing, server rows)
+    // Claude Generated 2026 (Calculation panel redesign) - the three rows and their advanced parts.
+    QWidget* m_mdMain = nullptr;            // What, MD: thermometer + steps
+    QWidget* m_optMain = nullptr;           // What, Opt: solver
+    QWidget* m_mdAdvanced = nullptr;        // What advanced, MD
+    QWidget* m_optAdvanced = nullptr;       // What advanced, Opt
+    QLabel* m_mdSummary = nullptr;          // grey line: what the MD advanced part holds
+    QLabel* m_optSummary = nullptr;         // grey line: what the Opt advanced part holds
+    QWidget* m_whatAdvanced = nullptr;
+    QWidget* m_howAdvanced = nullptr;
+    QWidget* m_doAdvanced = nullptr;
+    QToolButton* m_whatToggle = nullptr;
+    QToolButton* m_howToggle = nullptr;
+    QToolButton* m_doToggle = nullptr;
+    QWidget* m_chargeBox = nullptr;         // "Charge:" label + spin, hidden when the method ignores it
+    QWidget* m_spinBox = nullptr;           // "Unpaired electrons:" label + spin, likewise
+    QWidget* m_computeHost = nullptr;       // "on [computer] + edit remove", moved by layoutDoRow()
+    QHBoxLayout* m_doRow1 = nullptr;
+    QHBoxLayout* m_doRow2 = nullptr;
+    QWidget* m_doRow2Host = nullptr;
+    class QScrollArea* m_topScroll = nullptr;     // What + How; as tall as its content
+    class QScrollArea* m_bottomScroll = nullptr;  // Do advanced + results; as tall as its content
     QComboBox* m_methodCombo = nullptr;
     QSpinBox* m_chargeSpin = nullptr;   // curcuma "charge" (Claude Generated 2026)
     QSpinBox* m_spinSpin = nullptr;     // curcuma "spin": unpaired electrons
@@ -342,12 +381,11 @@ private:
     QSet<QString> m_compiledMethods;        // MethodFactory::isMethodAvailable, asked once
 
     // --- Single point (task SP), Claude Generated 2026 ---
-    QGroupBox* m_spGroup = nullptr;
+    QWidget* m_spResultBox = nullptr;       // result label + "Show in Orbitals panel" (result area)
     QLabel* m_spNoteLabel = nullptr;
     QLabel* m_spResultLabel = nullptr;
     class QPushButton* m_spShowOrbitalsButton = nullptr;
     bool m_spBusy = false;
-    QWidget* m_runOptions = nullptr;        // Speed + snapshot stride (MD/Opt only)
     CollapsibleSection* m_grabSection = nullptr;
 
     // --- Common (visible in both modes) ---
@@ -395,7 +433,6 @@ private:
     QCheckBox* m_optKeepParamsCheck = nullptr;  // Claude Generated 2026 - keep FF params across interactive Opt restarts
 
     // --- MD/Opt specific groups (shown/hidden based on mode) ---
-    QGroupBox*      m_mdGroup = nullptr;       // MD parameters
     CollapsibleSection* m_rattleSection = nullptr;  // RATTLE constraints (switch = on/off)
     QCheckBox*      m_rattleEnableCheck = nullptr;  // the section's switch
     QComboBox*      m_rattleCombo = nullptr;        // 1 = all bonds, 2 = bonds to H only

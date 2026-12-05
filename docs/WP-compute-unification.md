@@ -1,6 +1,6 @@
 # WP: One calculation panel (task, method, solver, where)
 
-Status: U0-U3 implemented (🤖 AI-generated, ⚙️ machine-tested, not operator-tested; Dec 2026), U4-U7 open; see section 6. Basis of the inventory: qurcuma `feature/wavefunction-display` at `5bb4935`, curcuma `external/curcuma` at `443df79f`. Sections 1-5 describe the state before U0.
+Status: U0-U3 implemented (🤖 AI-generated, ⚙️ machine-tested, not operator-tested; Dec 2026), panel redesign What/How/Do done (section 7, same labels), U4-U7 open; see section 6. Basis of the inventory: qurcuma `feature/wavefunction-display` at `5bb4935`, curcuma `external/curcuma` at `443df79f`. Sections 1-5 describe the state before U0.
 
 ## Goal
 The orbitals got their own Calculate button next to the simulation controls. Replace the separate start paths with one panel: task (MD, OPT, SP, MC), a method list filtered by task, solver for OPT, charge/spin, "Compute on", Run/Stop. Then list what curcuma can do that qurcuma does not offer, locally or remotely.
@@ -189,3 +189,42 @@ Not checked: the look on screen by the operator; a lesson file or user recipe fr
 7. Compute toolbar with external programs: keep it as the expert path (proposed), or fold curcuma verbs into the panel?
 8. Threads: expose a thread count in the panel (local and remote)?
 9. Who fixes the curcuma findings (RFO, charge handling, `wf_save` warning), and should qurcuma hide/warn meanwhile (proposed)?
+
+## 7. Panel redesign: What / How / Do (Dec 2026)
+
+Why: picking SP, then a method, then scrolling back up to ▶ was cumbersome. Approved design: three rows top to bottom, each with its own Advanced toggle, then result/status. Code: `src/simulationcontrolwidget.*` (`createWhatBlock`, `createHowBlock`, `createDoBar`, `createDoAdvanced`, `createResultArea`), `methodcatalog::usesCharge/usesSpin`.
+
+Where each former control went:
+
+| Former place | Control | Now |
+|---|---|---|
+| top row | Task, Recipe | What row |
+| Method group | Method | How row |
+| Method group | Solver (Opt) | What row, beside the task |
+| Method group | Max iterations (Opt) | What ▸ Advanced |
+| Method group | Charge, Unpaired electrons, warning line | How row; field hidden where the method ignores it, a non-zero hidden value is named with "Set to 0" |
+| Method group | Compute on, + ✎ − | Do row ("on ..."), own line when narrow |
+| Method group | Server command, server trajectory | Do ▸ Advanced, only for MD/Opt on another computer |
+| button row | ▶ ⏸ ⏭ ■ | Do row (outside the scroll area) |
+| button row | 💾 ↩, state pill, ● Modified | result area, first line |
+| top | Speed, Snapshot every | Do ▸ Advanced |
+| top | status line, Show results in Remote | result area |
+| MD Parameters | thermometer, Total steps | What row (MD) |
+| MD Parameters | Thermostat, Coupling, Andersen p, NH chain, Time step | What ▸ Advanced (MD) |
+| MD sections | Temperature Ramp, Temperature Regions, RATTLE, RMSD Metadynamics, Confinement Walls | What ▸ Advanced (MD), unchanged |
+| Advanced | H mass factor | What ▸ Advanced (MD) |
+| Advanced | Gradient tol, Energy tol, Hold atoms, Keep parameters while dragging | What ▸ Advanced (Opt) |
+| Advanced | Topology (GFN-FF) | How ▸ Advanced |
+| Reactive Topology group | its six fields | How ▸ Advanced (MD, GFN-FF, Reactive) |
+| Advanced | GPU, Write .trj.xyz, Performance analysis | Do ▸ Advanced |
+| Interactive Grab section | strength, stiffness, α, shells | Do ▸ Advanced |
+| Single point group | note | What row (SP): what it gives with this method; long text as tooltip |
+| Single point group | result, Show in Orbitals panel | result area |
+| Reaction Events group | table, Snapshot on event, Clear | result area |
+
+Decisions taken during the work (not in the approved design): the task the operator picks is remembered (`ui/calculation/task`), lessons/recipes/Recalculate/menus do not change the remembered value; a grey summary line next to the task names what its Advanced part holds (thermostat, time step, switched-on features; Opt: iterations, gradient, held atoms); the thermometer stays visible for MD (it is the live control); Speed moved into Do ▸ Advanced (it stays editable during a run); the expand state of each Advanced part is remembered; below 400 px the toggles show their arrow only; an Advanced toggle is hidden when its part is empty (SP: all three; How: everything but GFN-FF with MD/Opt).
+
+Checked (headless kwin_wayland, LD_PRELOAD driver, caffeine, release build, scratch screenshots): start-up without settings is SP; task remembered across a restart; toggles per task/method; ▶ inside the dock in every state, including all parts open at 429×360 (the narrowest the dock allows: the RMSD tab needs 597 px and was removed for that test only; All parameters needs 423 px; the panel alone needs 238 px closed, 338 px all open); computer combo on its own line when narrow; PM3 with +1/2 hides both fields and names them, GFN-FF shows charge with the "may ignore" warning and hides spin, "Set to 0" clears only hidden values; GFN2 SP with orbitals and gap; Orbitals Recalculate from MD/GFN-FF; MD 400 steps from ▶ with a live temperature change (slider → `temperatureChanged`), ⏸ and resume; `simConfigToJson` → `applyConfig` → `simConfigToJson` identical for MD (walls, ramp, Andersen, H mass), Opt (ANCOpt, 77 iterations, heavy atoms) and SP (PM3 +1); recipe "Quick relax"; assistant `run_simulation` (opt) and `run_single_point`/`job_status`; server rows shown for MD on a saved computer, hidden for SP and for this computer. ctest `-L qurcuma` 17/17 (`recipes` gained the field rules).
+
+Not checked: the look by the operator; a real remote run; the VR panel (its commands go through the same public functions, `setMethod`/`setTemperature`/`onStartClicked`, which were not changed); a lesson file opened in the GUI (only the JSON round trip); the font/theme on other desktops. In 2 of 13 driver runs the first GFN2 single point never reported back (panel stayed busy, every thread idle); not reproduced in the 8 runs after that, cause not found (TODO).
+

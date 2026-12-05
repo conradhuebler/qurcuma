@@ -325,9 +325,19 @@ int main()
             "PM3 with a charge: ignored");
         check(methodcatalog::chargeSpinWarning(QStringLiteral("gfnff"), 1, 0).contains(QStringLiteral("may ignore")),
             "GFN-FF with a charge: may be ignored");
+        // Calculation panel redesign: a field is hidden only where curcuma ignores the value for sure.
+        check(methodcatalog::usesCharge(QStringLiteral("gfn2")) && methodcatalog::usesSpin(QStringLiteral("gfn2")),
+              "GFN2 shows charge and unpaired electrons");
+        check(methodcatalog::usesCharge(QStringLiteral("gfnff")) && !methodcatalog::usesSpin(QStringLiteral("gfnff")),
+              "GFN-FF shows the charge (unclear) but not the unpaired electrons");
+        check(!methodcatalog::usesCharge(QStringLiteral("pm3")) && !methodcatalog::usesSpin(QStringLiteral("pm3")),
+              "PM3 hides both fields");
+        check(methodcatalog::usesCharge(QStringLiteral("unknown-method")) && methodcatalog::usesSpin(QStringLiteral("unknown-method")),
+              "an unknown method shows both fields");
         check(!methodcatalog::offeredSolvers().contains(QStringLiteral("native_rfo"))
-                && methodcatalog::offeredSolvers().first() == QStringLiteral("auto"),
-            "RFO is not offered; auto comes first");
+                && methodcatalog::offeredSolvers().first() == QStringLiteral("ancopt")
+                && SimulationConfig().optimizer == QStringLiteral("ancopt"),
+            "RFO is not offered; ANCOpt comes first and is the default");
         const QStringList verbs = methodcatalog::curcumaVerbs();
         check(verbs.contains(QStringLiteral("-sp")) && verbs.contains(QStringLiteral("-hessian"))
                 && verbs.contains(QStringLiteral("-confsearch")) && !verbs.contains(QStringLiteral("--energy")),

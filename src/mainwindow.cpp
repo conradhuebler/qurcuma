@@ -7004,6 +7004,7 @@ void MainWindow::startSinglePoint(const SimulationConfig& cfg)
     request.charge = cfg.charge;
     request.spin = cfg.spin;
     request.controller.insert(QStringLiteral("method"), cfg.method);
+    request.controller.insert(QStringLiteral("gpu"), cfg.gpu);
     QString error;
     int position = 0;
     const QString id = m_curcumaJob->start(request, &error, &position);
@@ -7112,6 +7113,7 @@ void MainWindow::startWavefunctionCalculation(const SimulationConfig& cfg)
     request.spin = cfg.spin;
     request.controller.insert(QStringLiteral("method"), methodKey);
     request.controller.insert(QStringLiteral("wf_save"), path);
+    request.controller.insert(QStringLiteral("gpu"), cfg.gpu);
     QString error;
     int position = 0;
     const QString id = m_curcumaJob->start(request, &error, &position);
