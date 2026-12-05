@@ -1,7 +1,8 @@
 // Copyright (C) 2015 - 2026 Conrad Hübler <Conrad.Huebler@gmx.net>
 //
 // OrbitalDock - molecular orbitals and electron density of a loaded wavefunction (curcuma state
-// file, `-wf_save`). Lists the MOs (energy, occupation, HOMO/LUMO), chooses orbital or density,
+// file, `-wf_save`), or of one computed in process for the shown structure ("Calculate", top row:
+// method GFN2/GFN1, charge and unpaired electrons from the Simulation panel, Save State File). Lists the MOs (energy, occupation, HOMO/LUMO), chooses orbital or density,
 // isovalue, grid spacing, colours and opacity. Holds no data of its own beyond the list it shows:
 // MainWindow owns the wavefunction, the worker and the scene, and acts on the signals here.
 //
@@ -18,6 +19,7 @@ struct Wavefunction;
 }
 
 class QCheckBox;
+class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QPushButton;
@@ -42,6 +44,20 @@ public:
     /// Disable the controls while the shown structure differs from the file's.
     void setStructureMatches(bool matches);
 
+    // Claude Generated 2026 - In-process calculation (phase 2, docs/WP-wavefunction.md).
+    /// "gfn2" or "gfn1", as chosen in the method box.
+    QString calculationMethod() const;
+    void setCalculationMethod(const QString& method);
+    /// Charge and unpaired electrons the next calculation uses (read-only here: the Simulation
+    /// panel holds them, so MD, optimisation and orbitals see the same system).
+    void setChargeSpin(int charge, int spin);
+    /// While running, "Calculate" turns into "Cancel".
+    void setCalculationRunning(bool running);
+    /// One line for the calculation: what runs, what failed, why a result was dropped.
+    void setCalculationStatus(const QString& text, bool error = false);
+    /// Is there a state file behind the shown wavefunction that can be saved?
+    void setCanSave(bool canSave);
+
     int currentOrbital() const;          ///< -1 = electron density
     double isovalue() const;
     double spacingAngstrom() const;
@@ -55,10 +71,21 @@ signals:
     void surfaceRequested();
     void surfacesShownChanged(bool shown);
     void styleChanged(const QColor& a, const QColor& b, float opacity);
+    /// Claude Generated 2026 - "Calculate" pressed: run @p method ("gfn2"/"gfn1") for the shown structure.
+    void calculateRequested(const QString& method);
+    void cancelRequested();
+    /// "Save State File..." pressed.
+    void saveRequested();
 
 private:
     void updateModeControls();
 
+    QComboBox* m_methodCombo = nullptr;
+    QLabel* m_chargeSpinLabel = nullptr;
+    QPushButton* m_calcButton = nullptr;
+    QPushButton* m_saveButton = nullptr;
+    QLabel* m_calcStatusLabel = nullptr;
+    bool m_calcRunning = false;
     QStackedWidget* m_pages = nullptr;
     QLabel* m_fileLabel = nullptr;
     QLabel* m_infoLabel = nullptr;

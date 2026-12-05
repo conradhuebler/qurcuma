@@ -26,15 +26,24 @@
 #include <QStringList>
 #include <QVector>
 
+#include <memory>
+
 class LogHub;
+
+namespace wfn {
+struct Wavefunction;
+}
 
 /// What to calculate. The structure travels as atoms rather than a path, because
 /// the interesting case is "the thing currently on screen", which has no file.
 struct CurcumaJobRequest {
-    QString command;                    ///< "sp" | "rmsd"
+    QString command;                    ///< "sp" | "rmsd" | "wavefunction"
     QVector<moldata::Atom> atoms;       ///< the structure, or the reference for rmsd
     QVector<moldata::Atom> secondAtoms; ///< the target, for commands that take two
     QJsonObject controller;             ///< curcuma controller, module-nested
+    /// "wavefunction" only (Claude Generated 2026): total charge and unpaired electrons.
+    int charge = 0;
+    int spin = 0;
 };
 
 /// What the job runner is doing right now. A snapshot, safe to ask for from any
@@ -51,6 +60,9 @@ struct CurcumaJobResult {
     QJsonObject results;   ///< what CurcumaMethod::Results() returned
     QString error;
     qint64 elapsedMs = 0;
+    /// "wavefunction" only (Claude Generated 2026): the state file curcuma wrote, already parsed
+    /// on the worker thread. Null when no file was written or it could not be read.
+    std::shared_ptr<const wfn::Wavefunction> wavefunction;
 };
 
 class CurcumaJob : public QObject {
@@ -74,6 +86,12 @@ public:
     /// Ask the running job to stop and drop everything still queued. Per run, not
     /// the process-wide "stop" file.
     void requestStop();
+
+    /// Drop one job (Claude Generated 2026): a queued one leaves the queue (finished with an
+    /// error), a running one is asked to stop and its result is marked cancelled. A native SCF
+    /// cannot be interrupted in process -- its only stop is a "stop" file in the CWD, which would
+    /// end an interactive MD as well -- so a running "wavefunction" job computes to its end.
+    void cancel(const QString& jobId);
 
     bool isRunning() const;
     QString runningJobId() const;

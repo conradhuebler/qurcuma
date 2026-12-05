@@ -82,6 +82,9 @@
 #include "llm/tools_view.h"
 #include "llm/tools_palette.h"
 #include "llm/curcumajob.h"
+#include <QCborValue>     // Claude Generated 2026 - state file JSON <-> CBOR on save
+#include <QSaveFile>
+#include <QTemporaryDir>  // Claude Generated 2026 - session directory of computed state files
 #include "llm/tools_compute.h"
 #include "llm/tools_edit.h"
 #include "llm/tools_files.h"
@@ -1945,6 +1948,16 @@ void MainWindow::createMenus()
     QAction *clearOutputAction = toolsMenu->addAction(QIcon::fromTheme("edit-clear"), tr("C&lear Output"));
     clearOutputAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
     connect(clearOutputAction, &QAction::triggered, this, &MainWindow::clearOutputView);
+
+    // Claude Generated 2026 - Wavefunction phase 2: SCF for the shown structure, then orbitals and
+    // density in the Orbitals dock (method chosen there, GFN2 by default).
+    m_calcOrbitalsAction = toolsMenu->addAction(tr("Calculate &Orbitals and Density"));
+    m_calcOrbitalsAction->setToolTip(tr("Run a GFN2-xTB (or GFN1) SCF for the structure shown, in the "
+                                        "background, and show its orbitals and electron density."));
+    connect(m_calcOrbitalsAction, &QAction::triggered, this, [this]() {
+        startWavefunctionCalculation(m_orbitalDock ? m_orbitalDock->calculationMethod()
+                                                   : QStringLiteral("gfn2"));
+    });
 
     QAction *nmrAction = toolsMenu->addAction(tr("&NMR Spectra…"));
     nmrAction->setToolTip(tr("Open the NMR spectrum viewer."));
@@ -6611,7 +6624,30 @@ void MainWindow::setupWavefunction()
             });
         m_moleculeView->setIsosurfaceStyle(m_orbitalDock->colorA(), m_orbitalDock->colorB(),
             m_orbitalDock->opacity());
+        // Phase 2: calculation from the dock.
+        connect(m_orbitalDock, &OrbitalDock::calculateRequested, this, &MainWindow::startWavefunctionCalculation);
+        connect(m_orbitalDock, &OrbitalDock::cancelRequested, this, &MainWindow::cancelWavefunctionCalculation);
+        connect(m_orbitalDock, &OrbitalDock::saveRequested, this, &MainWindow::saveWavefunctionStateFile);
+        auto showChargeSpin = [this]() {
+            if (m_orbitalDock && m_simulationControlWidget) {
+                const SimulationConfig cfg = m_simulationControlWidget->currentConfig();
+                m_orbitalDock->setChargeSpin(cfg.charge, cfg.spin);
+            }
+        };
+        showChargeSpin();
+        connect(m_orbitalDock, &QDockWidget::visibilityChanged, this, [showChargeSpin](bool visible) {
+            if (visible)
+                showChargeSpin();
+        });
+        if (m_simulationControlWidget)
+            connect(m_simulationControlWidget, &SimulationControlWidget::configChanged, this,
+                [this](const SimulationConfig& cfg) {
+                    if (m_orbitalDock)
+                        m_orbitalDock->setChargeSpin(cfg.charge, cfg.spin);
+                });
     }
+    if (m_curcumaJob)
+        connect(m_curcumaJob, &CurcumaJob::finished, this, &MainWindow::onWavefunctionJobFinished);
 
     // Charges: own thread as well; a GFN2 SCF must not stall the GUI or a running MD.
     qRegisterMetaType<ChargeWorker::Request>("ChargeWorker::Request");
@@ -6676,7 +6712,7 @@ void MainWindow::setupWavefunction()
     });
 }
 
-void MainWindow::showWavefunction(std::shared_ptr<const wfn::Wavefunction> wavefunction)
+void MainWindow::showWavefunction(std::shared_ptr<const wfn::Wavefunction> wavefunction, const QString& title)
 {
     if (!wavefunction) {
         clearWavefunction();
@@ -6686,8 +6722,13 @@ void MainWindow::showWavefunction(std::shared_ptr<const wfn::Wavefunction> wavef
     m_moleculeView->clearIsosurfaces();
     m_wavefunctionShownMatches = wavefunctionMatches(m_moleculeView->getCurrentFrameAtoms(), &m_wavefunctionOffset);
     if (m_orbitalDock) {
-        m_orbitalDock->setWavefunction(*m_wavefunction, QFileInfo(m_wavefunction->source).fileName());
+        m_orbitalDock->setWavefunction(*m_wavefunction,
+            title.isEmpty() ? QFileInfo(m_wavefunction->source).fileName() : title);
         m_orbitalDock->setStructureMatches(m_wavefunctionShownMatches);
+        m_orbitalDock->setCanSave(QFileInfo::exists(m_wavefunction->source));
+        m_orbitalDock->setCalculationMethod(m_wavefunction->method);  // "Calculate" repeats it
+        if (m_wfnJobId.isEmpty())
+            m_orbitalDock->setCalculationStatus(QString());  // an older run's line; the job handler sets its own after this
         m_orbitalDock->show();
         m_orbitalDock->raise();
     }
@@ -6707,13 +6748,19 @@ void MainWindow::clearWavefunction()
     if (m_wavefunctionWorker)
         m_wavefunctionWorker->supersede(m_surfaceRequestId);
     m_moleculeView->clearIsosurfaces();
-    if (m_orbitalDock)
+    if (m_orbitalDock) {
         m_orbitalDock->clearWavefunction();
+        m_orbitalDock->setCanSave(false);
+        if (m_wfnJobId.isEmpty())
+            m_orbitalDock->setCalculationStatus(QString());
+    }
 }
 
-bool MainWindow::wavefunctionMatches(const QVector<moldata::Atom>& atoms, QVector3D* offset) const
+namespace {
+
+/// Same elements in the same order and the same geometry up to one common shift (Center).
+bool atomsMatchWavefunction(const wfn::Wavefunction* wf, const QVector<moldata::Atom>& atoms, QVector3D* offset)
 {
-    const wfn::Wavefunction* wf = m_wavefunction.get();
     if (!wf || atoms.size() != wf->atomCount() || atoms.isEmpty())
         return false;
     auto filePos = [wf](int i) {
@@ -6731,6 +6778,13 @@ bool MainWindow::wavefunctionMatches(const QVector<moldata::Atom>& atoms, QVecto
     if (offset)
         *offset = shift;
     return true;
+}
+
+}  // namespace
+
+bool MainWindow::wavefunctionMatches(const QVector<moldata::Atom>& atoms, QVector3D* offset) const
+{
+    return atomsMatchWavefunction(m_wavefunction.get(), atoms, offset);
 }
 
 void MainWindow::requestSurfaces()
@@ -6877,4 +6931,228 @@ void MainWindow::applyCharges(const QVector<float>& charges, int source, const Q
     if (source != int(m_moleculeView->chargeSource()))
         text += tr(" (not the selected source)");
     m_moleculeView->setChargeStatus(text);
+}
+
+// ---------------------------------------------------------------------------
+// Claude Generated 2026 - Wavefunction phase 2: GFN2/GFN1 SCF for the shown structure, in process.
+// The job is CurcumaJob's "wavefunction" command (one calculation at a time, shared with the
+// assistant's jobs; curcuma output goes to the Output dock). curcuma writes its state file to an
+// absolute path in a per-session temporary directory, the job thread parses it, and the result is
+// attached to the shown structure only if that is still the structure the SCF was run for.
+// ---------------------------------------------------------------------------
+void MainWindow::startWavefunctionCalculation(const QString& method)
+{
+    if (!m_moleculeView)
+        return;
+    if (m_orbitalDock) {
+        m_orbitalDock->show();
+        m_orbitalDock->raise();
+    }
+    auto fail = [this](const QString& text) {
+        if (m_orbitalDock)
+            m_orbitalDock->setCalculationStatus(text, true);
+        statusBar()->showMessage(text, 6000);
+    };
+    if (!m_curcumaJob) {
+        fail(tr("The in-process calculation is not available."));
+        return;
+    }
+    if (!m_wfnJobId.isEmpty()) {
+        statusBar()->showMessage(tr("An orbital calculation is already running."), 3000);
+        return;
+    }
+    const QVector<moldata::Atom> atoms = m_moleculeView->getCurrentFrameAtoms();
+    if (atoms.isEmpty()) {
+        fail(tr("No structure to calculate: open or build one first."));
+        return;
+    }
+    // A running MD or optimisation moves the atoms while the SCF runs; its result would belong to a
+    // structure that is no longer shown and be dropped.
+    if (m_simulationControlWidget && m_simulationControlWidget->isRunning()) {
+        fail(tr("A simulation is running: stop it first, the atoms move while the SCF runs."));
+        return;
+    }
+    if (!m_wfnSessionDir) {
+        m_wfnSessionDir = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/qurcuma-wfn-XXXXXX"));
+        if (!m_wfnSessionDir->isValid()) {
+            const QString reason = m_wfnSessionDir->errorString();
+            m_wfnSessionDir.reset();
+            fail(tr("No temporary directory for the state file: %1").arg(reason));
+            return;
+        }
+    }
+
+    QString name = QFileInfo(m_currentMoleculeFilePath).completeBaseName();
+    name.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]+")), QStringLiteral("_"));
+    if (name.isEmpty())
+        name = QStringLiteral("structure");
+    const QString methodKey = method.toLower() == QLatin1String("gfn1") ? QStringLiteral("gfn1") : QStringLiteral("gfn2");
+    // CBOR: about half the size of JSON and faster to parse; Save State File converts on request.
+    const QString path = m_wfnSessionDir->filePath(
+        QStringLiteral("%1-%2-%3.cbor").arg(++m_wfnRunCounter).arg(name, methodKey));
+
+    int charge = 0, spin = 0;
+    if (m_simulationControlWidget) {
+        const SimulationConfig cfg = m_simulationControlWidget->currentConfig();
+        charge = cfg.charge;
+        spin = cfg.spin;
+    }
+    CurcumaJobRequest request;
+    request.command = QStringLiteral("wavefunction");
+    request.atoms = atoms;
+    request.charge = charge;
+    request.spin = spin;
+    request.controller.insert(QStringLiteral("method"), methodKey);
+    request.controller.insert(QStringLiteral("wf_save"), path);
+    QString error;
+    int position = 0;
+    const QString id = m_curcumaJob->start(request, &error, &position);
+    if (id.isEmpty()) {
+        fail(tr("Could not start: %1").arg(error));
+        return;
+    }
+    m_wfnJobId = id;
+    m_wfnJobMethod = methodKey;
+    m_wfnJobStructureName = QFileInfo(m_currentMoleculeFilePath).fileName();
+    if (m_calcOrbitalsAction)
+        m_calcOrbitalsAction->setEnabled(false);
+    const QString what = tr("%1 SCF for %2 atoms (charge %3, unpaired electrons %4)")
+                             .arg(methodKey.toUpper()).arg(atoms.size()).arg(charge).arg(spin);
+    const QString text = position > 0
+        ? tr("%1 queued behind %2 other calculation(s) ...").arg(what).arg(position)
+        : tr("%1 running ... (log in the Output panel)").arg(what);
+    if (m_orbitalDock) {
+        m_orbitalDock->setChargeSpin(charge, spin);
+        m_orbitalDock->setCalculationRunning(true);
+        m_orbitalDock->setCalculationStatus(text);
+    }
+    statusBar()->showMessage(text, 4000);
+}
+
+void MainWindow::cancelWavefunctionCalculation()
+{
+    if (m_wfnJobId.isEmpty() || !m_curcumaJob)
+        return;
+    // Its result is no longer wanted: forget the id first, so a late finish is ignored.
+    const QString id = m_wfnJobId;
+    m_wfnJobId.clear();
+    const bool running = m_curcumaJob->runningJobId() == id;
+    m_curcumaJob->cancel(id);
+    if (m_calcOrbitalsAction)
+        m_calcOrbitalsAction->setEnabled(true);
+    if (m_orbitalDock) {
+        m_orbitalDock->setCalculationRunning(false);
+        m_orbitalDock->setCalculationStatus(running
+                ? tr("Cancelled. curcuma's SCF cannot be interrupted in process, so it runs to its end "
+                     "in the background and its result is dropped; a new calculation waits for it.")
+                : tr("Cancelled before it started."));
+    }
+}
+
+void MainWindow::onWavefunctionJobFinished(const CurcumaJobResult& result)
+{
+    if (m_wfnJobId.isEmpty() || result.jobId != m_wfnJobId)
+        return;  // the assistant's job, or one that was cancelled
+    m_wfnJobId.clear();
+    if (m_calcOrbitalsAction)
+        m_calcOrbitalsAction->setEnabled(true);
+    if (m_orbitalDock)
+        m_orbitalDock->setCalculationRunning(false);
+    auto fail = [this](const QString& text) {
+        if (m_orbitalDock)
+            m_orbitalDock->setCalculationStatus(text, true);
+        statusBar()->showMessage(text, 8000);
+        LogHub::instance().append(QStringLiteral("curcuma"), LogLevel::Warning, text);
+    };
+    if (!result.ok) {
+        // Non-convergence arrives here as curcuma's hard error ("native SCF did not converge ...").
+        fail(tr("%1 calculation failed: %2").arg(m_wfnJobMethod.toUpper(), result.error));
+        return;
+    }
+    const std::shared_ptr<const wfn::Wavefunction> wf = result.wavefunction;
+    if (!wf) {
+        fail(tr("%1 finished, but no wavefunction came back.").arg(m_wfnJobMethod.toUpper()));
+        return;
+    }
+    if (!atomsMatchWavefunction(wf.get(), m_moleculeView->getCurrentFrameAtoms(), nullptr)) {
+        fail(tr("The structure changed while the SCF ran (edit, other frame or file); the result "
+                "was dropped. Press Calculate again for the structure shown now."));
+        return;
+    }
+    const QString origin = m_wfnJobStructureName.isEmpty() ? tr("the shown structure") : m_wfnJobStructureName;
+    showWavefunction(wf, tr("%1 of %2 (calculated in qurcuma)").arg(wf->method.toUpper(), origin));
+    const QJsonObject r = result.results;
+    QString text = tr("E = %1 Eh, SCF converged in %2 iterations; %3 s (SCF %4 ms, state file read %5 ms)")
+                       .arg(r.value(QStringLiteral("energy")).toDouble(), 0, 'f', 8)
+                       .arg(wf->scfIterations)
+                       .arg(result.elapsedMs / 1000.0, 0, 'f', 2)
+                       .arg(r.value(QStringLiteral("scf_ms")).toDouble(), 0, 'f', 0)
+                       .arg(r.value(QStringLiteral("read_ms")).toDouble(), 0, 'f', 0);
+    if (!wf->hasOrbitals())
+        text += tr("\nNo orbitals in the result (spin-polarised SCF?): only the charges can be used.");
+    if (m_orbitalDock)
+        m_orbitalDock->setCalculationStatus(text);
+    statusBar()->showMessage(tr("%1 orbitals ready: %2").arg(wf->method.toUpper(), text.section('\n', 0, 0)), 6000);
+}
+
+void MainWindow::saveWavefunctionStateFile()
+{
+    if (!m_wavefunction || !QFileInfo::exists(m_wavefunction->source)) {
+        statusBar()->showMessage(tr("No state file to save."), 3000);
+        return;
+    }
+    const QString source = m_wavefunction->source;
+    const bool sourceCbor = QFileInfo(source).suffix().compare(QLatin1String("cbor"), Qt::CaseInsensitive) == 0;
+    const QString startDir = m_workingDirectory.isEmpty() ? QDir::homePath() : m_workingDirectory;
+    QString base = QFileInfo(source).completeBaseName();
+    if (m_wfnSessionDir && source.startsWith(m_wfnSessionDir->path()))
+        base.remove(QRegularExpression(QStringLiteral("^\\d+-")));  // the session counter
+    const QString cborFilter = tr("curcuma Wavefunction, CBOR (*.cbor)");
+    const QString jsonFilter = tr("curcuma Wavefunction, JSON (*.json)");
+    QString selected = sourceCbor ? cborFilter : jsonFilter;
+    QString target = QFileDialog::getSaveFileName(this, tr("Save State File"),
+        QDir(startDir).filePath(base + (sourceCbor ? QStringLiteral(".cbor") : QStringLiteral(".json"))),
+        cborFilter + QStringLiteral(";;") + jsonFilter, &selected);
+    if (target.isEmpty())
+        return;
+    QString suffix = QFileInfo(target).suffix().toLower();
+    if (suffix != QLatin1String("cbor") && suffix != QLatin1String("json")) {
+        suffix = selected == jsonFilter ? QStringLiteral("json") : QStringLiteral("cbor");
+        target += QLatin1Char('.') + suffix;
+    }
+    const bool targetCbor = suffix == QLatin1String("cbor");
+
+    QFile in(source);
+    if (!in.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, tr("Save State File"), tr("Cannot read %1: %2").arg(source, in.errorString()));
+        return;
+    }
+    QByteArray bytes = in.readAll();
+    in.close();
+    if (targetCbor != sourceCbor) {
+        // Same document, other encoding: the file is plain JSON data (numbers, strings, arrays).
+        if (sourceCbor) {
+            QCborParserError err;
+            const QCborValue v = QCborValue::fromCbor(bytes, &err);
+            if (err.error != QCborError::NoError) {
+                QMessageBox::warning(this, tr("Save State File"), tr("%1 is not valid CBOR: %2").arg(source, err.errorString()));
+                return;
+            }
+            bytes = QJsonDocument(v.toJsonValue().toObject()).toJson(QJsonDocument::Indented);
+        } else {
+            QJsonParseError err;
+            const QJsonDocument doc = QJsonDocument::fromJson(bytes, &err);
+            if (err.error != QJsonParseError::NoError) {
+                QMessageBox::warning(this, tr("Save State File"), tr("%1 is not valid JSON: %2").arg(source, err.errorString()));
+                return;
+            }
+            bytes = QCborValue::fromJsonValue(doc.object()).toCbor();
+        }
+    }
+    QSaveFile out(target);
+    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+        QMessageBox::warning(this, tr("Save State File"), tr("Cannot write %1: %2").arg(target, out.errorString()));
+        return;
+    }
+    statusBar()->showMessage(tr("State file saved: %1").arg(QDir::toNativeSeparators(target)), 5000);
 }

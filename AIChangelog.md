@@ -2,6 +2,17 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - Orbitale direkt in qurcuma rechnen (Wellenfunktion Phase 2)
+
+- **"Calculate" im Dock Orbitals und Tools > Calculate Orbitals and Density** (auch Befehlspalette): GFN2 (Standard) oder GFN1 für die gezeigte Struktur, Ladung und ungepaarte Elektronen aus dem Simulation-Panel; das Dock ist auch ohne geladene Wellenfunktion erreichbar. `docs/WP-wavefunction.md`
+- **`CurcumaJob` hat das Kommando `wavefunction`**: SCF mit `wf_save` auf einen absoluten Pfad in einem Sitzungsverzeichnis (`QTemporaryDir`, beim Beenden gelöscht), Datei wird auf dem Job-Thread gelesen; eine Rechnung zur Zeit, gemeinsam mit den Jobs des Assistenten. Test `test_curcumajob` (Wasser GFN2/GFN1: 8 Elektronen, H3O+ mit Ladung +1, Nichtkonvergenz, relativer Pfad abgelehnt, Abbruch eines wartenden Jobs).
+- **Ergebnis wird nur an die gezeigte Struktur gehängt**: Atome, Datei, Trajektorie und Kamera bleiben unverändert (headless geprüft); hat sich die Struktur während der Rechnung geändert, wird das Ergebnis verworfen und das gesagt.
+- **Save State File...** speichert die Zustandsdatei als CBOR oder JSON (Umwandlung über Qt, gespeichertes JSON gleich der Quelle: max |ΔC| = 0).
+- **Abbrechen verwirft nur das Ergebnis**: curcumas SCF hat im Prozess keinen Stopp (nur eine `stop`-Datei im CWD, die auch eine MD beenden würde); eine neue Rechnung wartet auf die alte. Eine veraltete `stop`-Datei wird wie bei `SimulationWorker` vor dem Start gelöscht.
+- **Wettlauf in `CurcumaJob` behoben**: ein Job, der gestartet wurde, nachdem der vorige Thread endete, aber bevor `runnerDone()` lief, überschrieb `m_runner`; das späte `runnerDone()` löschte dann den neuen, laufenden Thread (qFatal, etwa 1 von 20-60 Läufen von `test_curcumajob`). `start()` räumt einen beendeten Runner jetzt selbst ab, der `finished`-Handler hat den Runner als Kontextobjekt (sonst lief er nach dessen Löschung, SIGSEGV); die Warteschlangen-Prüfung im Test wartet, bis der vorige Thread zu Ende ist.
+- **Foto/Bildexport zeigt die Isoflächen**: `SceneController::cloneStateFrom` kopierte sie nicht.
+- **Zeiten (32 Kerne, CPU, release)**: Koffein 24 Atome SCF 25 ms, Fläche 17-18 ms; 231 Atome (`complex.xyz`) SCF 0.68 s, Datei lesen 14 ms, HOMO 209 ms / Dichte 369 ms bei 4.5 Mio. Gitterpunkten (0.15 Å); 309 Atome (`pep20-peptide`) SCF 1.27 s, lesen 22 ms, HOMO 416 ms / Dichte 750 ms bei 8.0 Mio. Gitterpunkten, 728k Dreiecke.
+
 ## Dezember 2026 - Wellenfunktion, Orbitale und Ladungsfärbung
 
 - **curcuma-Zustandsdatei (`-wf_save`, JSON/CBOR) wird gelesen**: `src/wavefunction/` liest Geometrie, Basis, MO-Energien, Besetzungen, Koeffizienten und Mulliken-Ladungen ohne curcuma-API; Datei > Open Wavefunction..., Dateiliste und `qurcuma state.json`. `docs/WP-wavefunction.md`

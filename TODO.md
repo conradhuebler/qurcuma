@@ -4,11 +4,11 @@ Open code tasks only, at most 3 lines each. Feature wishes: `docs/ROADMAP.md`. P
 
 ## Viewer / performance
 - Performance WP P1/P2/P5/P4 open: bond detection still O(N^2) on the GUI thread every MD step; then position-only instancing, adaptive GPU quality, NCI/collisions off-thread. `docs/WP-performance.md`
-- Wavefunction phase 2: start a GFN2 run with orbitals from inside qurcuma and hand the result to `MainWindow::showWavefunction()`; needs an `external/curcuma` with the state file (CI clones master). `docs/WP-wavefunction.md`
+- Wavefunction: CI clones curcuma `master` (no `wf_save`); in-app orbitals work only with `feature/wavefunction-restart` until it is merged. `docs/WP-wavefunction.md`
 - Orbital/density surfaces and the "By Charge" legend: look on screen and in the headset not confirmed by the operator; molecular charge is always 0 for the computed charges.
 
-- Accelerated wavefunction display: fast update on another orbital, another isovalue and structure changes (SCF `-gpu cuda` + warm start; grid/mesh on GPU, cache orbitals).
-  Today CPU threads, one cached field (a new isovalue re-meshes only, another orbital recomputes the grid); only caffeine timed (~20 ms), larger systems not.
+- Accelerated wavefunction display: fast update on another orbital, another isovalue and structure changes (SCF `-gpu cuda` + `wf_restart` from the last state file, which the job already passes through; grid/mesh on GPU, cache orbitals).
+  CPU today: 309 atoms SCF 1.27 s, HOMO grid 0.42 s, density 0.75 s (8.0M points); Cancel cannot stop a running SCF (no in-process stop in curcuma).
 
 ## Simulation
 - Periodic container (`wallPotential` pbc) is a stopgap: no minimum image in the non-bonded terms, occupied target is reflected elastically. Curcuma side: `external/curcuma/docs/WP-PERIODIC-NONBONDED.md`.

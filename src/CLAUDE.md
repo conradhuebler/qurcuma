@@ -17,13 +17,14 @@ Detail per topic lives in `docs/architecture/`; this file keeps rules and entry 
 
 ## Analysis overlays
 - NCI overlay: free functions in `ncianalysis.*` (`namespace nci`), worker on its own thread, contacts drawn as dashed segments. Tests `test_nci`, `test_nci_gfnff`. [nci-overlay.md](../docs/architecture/nci-overlay.md)
-- Wavefunction (curcuma `-wf_save` state file, JSON/CBOR): reader, grid evaluation and marching tetrahedra in `wavefunction/` (no curcuma API; test `test_wavefunction`), `WavefunctionWorker` on its own thread, meshes as `SurfaceGeometry` in `MoleculeModels.qml`. `MainWindow::showWavefunction()` is the one entry point (file now, an in-app run later). [WP-wavefunction.md](../docs/WP-wavefunction.md)
+- Wavefunction (curcuma `-wf_save` state file, JSON/CBOR): reader, grid evaluation and marching tetrahedra in `wavefunction/` (no curcuma API; test `test_wavefunction`), `WavefunctionWorker` on its own thread, meshes as `SurfaceGeometry` in `MoleculeModels.qml`. `MainWindow::showWavefunction()` is the one entry point (file, or an in-app run) and only attaches to the shown structure (no reload, camera kept). [WP-wavefunction.md](../docs/WP-wavefunction.md)
+- In-app orbitals: `CurcumaJob` command `wavefunction` (`wf_save` to an absolute path in a per-session `QTemporaryDir`, parsed on the job thread); a result for a structure that changed meanwhile is dropped. Cancel only drops the result: curcuma's SCF stops only via a `stop` file in the CWD, which would end an MD too.
 - RMSD workspace (`rmsdwidget.*`): reference plus tinted overlays, curcuma `RMSDDriver`. [rmsd-workspace.md](../docs/architecture/rmsd-workspace.md)
 - Tracked quantities in the chart (`measurements.*`) are a Qt adapter over curcuma geometry functions; no second implementation here. Test `test_measurements`.
 
 ## Interactive simulation
 - `SimulationWorker` runs curcuma `SimpleMD`/optimizers on its own thread; the GUI sends only parameters that differ from curcuma defaults (run log, `runlog.h`). Recipes (`recipe.h`) never change the system. Test `test_recipes`.
-- A stale `stop` file in the CWD aborts curcuma runs at step 0; the worker removes it at run start.
+- A stale `stop` file in the CWD aborts curcuma runs at step 0 (and a `wf_save` SCF after one iteration); `SimulationWorker` and the `wavefunction` job remove it at run start.
 - Grab force is sticky (held until mouse release, re-read every MD step / Opt iteration).
 - Reactive GFN-FF (`topology_mode=react`): the viewer draws curcuma's own bond list, the geometric hysteresis is only the fallback.
 - Details, walls, thermostat, temperature ramps, charts: [simulation-gui.md](../docs/architecture/simulation-gui.md).

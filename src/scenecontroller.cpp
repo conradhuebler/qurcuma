@@ -1747,6 +1747,18 @@ void SceneController::cloneStateFrom(const SceneController* src)
     for (int k = 0; k < 3; ++k)
         m_cellRepeats[k] = src->m_cellRepeats[k];
     rebuildCell();
+    // Claude Generated 2026 - wavefunction isosurfaces: without them Photo / Export Image drew the
+    // molecule but not its orbitals. A one-time copy (the export scene lives for one render).
+    m_surfaceA->setMesh(src->m_surfaceA->vertexBytes(), src->m_surfaceA->indexBytes(),
+        src->m_surfaceA->boundsMinimum(), src->m_surfaceA->boundsMaximum());
+    m_surfaceB->setMesh(src->m_surfaceB->vertexBytes(), src->m_surfaceB->indexBytes(),
+        src->m_surfaceB->boundsMinimum(), src->m_surfaceB->boundsMaximum());
+    m_surfaceAPresent = src->m_surfaceAPresent;
+    m_surfaceBPresent = src->m_surfaceBPresent;
+    m_surfaceShown = src->m_surfaceShown;
+    m_surfaceColorA = src->m_surfaceColorA;
+    m_surfaceColorB = src->m_surfaceColorB;
+    m_surfaceOpacity = src->m_surfaceOpacity;
     // Confinement walls
     m_wallVisible = src->m_wallVisible;
     m_wallOpacity = src->m_wallOpacity;
@@ -1792,6 +1804,7 @@ void SceneController::cloneStateFrom(const SceneController* src)
     emit wallChanged();
     emit cellChanged();
     emit nciChanged();
+    emit surfaceChanged();  // Claude Generated 2026
 }
 
 // ---- Non-covalent interaction overlay (Claude Generated 2026) ----

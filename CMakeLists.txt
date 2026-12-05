@@ -811,7 +811,8 @@ set_tests_properties(curcumalogsink PROPERTIES LABELS qurcuma)
 # Runs a real single point and a real RMSD, so the four properties the in-process
 # path had to acquire are checked together: captured output, per-run state, a
 # result without a file, and nothing left in the working directory.
-add_executable(test_curcumajob test_curcumajob.cpp src/llm/curcumajob.cpp)
+add_executable(test_curcumajob test_curcumajob.cpp src/llm/curcumajob.cpp
+    src/wavefunction/wavefunction.cpp src/elementdata.cpp)  # Claude Generated 2026 - wavefunction job reads the state file
 target_link_libraries(test_curcumajob PRIVATE
 qurcuma_core
 curcuma_core

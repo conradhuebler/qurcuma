@@ -6,6 +6,7 @@
 
 #include "core/loghub.h"
 #include "moleculebridge.h"
+#include "wavefunction/wavefunction.h"
 
 #include <src/capabilities/rmsd.h>
 #include <src/core/curcuma_logger.h>
@@ -15,7 +16,10 @@
 
 #include "generated/parameter_registry.h"
 
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QThread>
 #include <QUuid>
@@ -114,6 +118,8 @@ protected:
                 runSinglePoint(result);
             else if (m_request.command == QLatin1String("rmsd"))
                 runRmsd(result);
+            else if (m_request.command == QLatin1String("wavefunction"))
+                runWavefunction(result);
             else
                 result.error = QStringLiteral("no in-process runner for \"%1\"").arg(m_request.command);
         } catch (const std::exception& e) {
@@ -166,6 +172,109 @@ private:
         data.insert(QStringLiteral("method"), method);
         data.insert(QStringLiteral("atom_count"), m_request.atoms.size());
         result.results = data;
+        result.ok = true;
+    }
+
+    /// GFN1/GFN2 single point that writes curcuma's SCF state file (orbitals, density matrix,
+    /// charges) and reads it back on this thread.
+    ///
+    /// Claude Generated 2026. The path must be absolute: a relative wf_save goes into curcuma's
+    /// BMT output directory, i.e. a timestamped folder in the user's project. Controller keys
+    /// read: method (gfn1|gfn2), wf_save (absolute path, .json or .cbor), wf_restart (optional,
+    /// an earlier state file as the start guess -- the hook for warm starts), scf_max_iterations. Charge and spin
+    /// travel on the molecule, as for the interactive MD.
+    void runWavefunction(CurcumaJobResult& result)
+    {
+        if (m_request.atoms.isEmpty()) {
+            result.error = QStringLiteral("no structure given");
+            return;
+        }
+        const QJsonObject global = m_request.controller;
+        const QString method = global.value(QStringLiteral("method")).toString(QStringLiteral("gfn2")).toLower();
+        if (method != QLatin1String("gfn2") && method != QLatin1String("gfn1")) {
+            result.error = QStringLiteral("orbitals need gfn1 or gfn2, not \"%1\"").arg(method);
+            return;
+        }
+        const QString path = global.value(QStringLiteral("wf_save")).toString();
+        if (path.isEmpty() || !QFileInfo(path).isAbsolute()) {
+            result.error = QStringLiteral("wf_save needs an absolute path (a relative one lands in a "
+                                          "BMT folder of the working directory)");
+            return;
+        }
+        // A file from an earlier run under the same name must not pass for this run's result.
+        QFile::remove(path);
+
+        // With wf_save set, the native SCF polls a file named "stop" in the process CWD after
+        // every iteration. A stale one from a curcuma CLI run would end this SCF after one
+        // iteration; same rule as SimulationWorker::run (only a pre-existing file is removed).
+        QFile::remove(QDir::currentPath() + QStringLiteral("/stop"));
+
+        json controller = json::object();
+        controller["method"] = method.toStdString();
+        controller["verbosity"] = 2;
+        controller["wf_save"] = path.toStdString();
+        if (global.contains(QStringLiteral("scf_max_iterations")))
+            controller["scf_max_iterations"] = global.value(QStringLiteral("scf_max_iterations")).toInt();
+        const QString restart = global.value(QStringLiteral("wf_restart")).toString();
+        if (!restart.isEmpty())
+            controller["wf_restart"] = restart.toStdString();
+
+        curcuma::Molecule molecule = toMolecule(m_request.atoms);
+        molecule.setCharge(m_request.charge);
+        molecule.setSpin(m_request.spin);
+
+        QElapsedTimer phase;
+        phase.start();
+        EnergyCalculator calculator(method.toStdString(), controller);
+        calculator.setMolecule(molecule.getMolInfo());
+        const double energy = calculator.CalculateEnergy(false);
+        const qint64 scfMs = phase.elapsed();
+
+        QJsonObject data;
+        data.insert(QStringLiteral("method"), method);
+        data.insert(QStringLiteral("atom_count"), m_request.atoms.size());
+        data.insert(QStringLiteral("charge"), m_request.charge);
+        data.insert(QStringLiteral("spin"), m_request.spin);
+        data.insert(QStringLiteral("scf_ms"), double(scfMs));
+        // An unconverged SCF is a hard error in curcuma; its file (state at the iteration limit,
+        // no orbitals) is still written and could be continued with wf_restart.
+        if (QFileInfo::exists(path))
+            data.insert(QStringLiteral("state_file"), path);
+        result.results = data;
+
+        if (m_stopRequested.load()) {
+            result.error = QStringLiteral("cancelled (the SCF ran to its end; its result was dropped)");
+            return;
+        }
+        if (calculator.Error()) {
+            result.error = QStringLiteral("%1 failed: %2")
+                               .arg(method.toUpper(), QString::fromStdString(calculator.ErrorMessage()));
+            return;
+        }
+        if (!QFileInfo::exists(path)) {
+            result.error = QStringLiteral("%1 finished (E = %2 Eh), but curcuma wrote no wavefunction "
+                                          "file to %3; this curcuma probably lacks wf_save "
+                                          "(branch feature/wavefunction-restart)")
+                               .arg(method.toUpper()).arg(energy, 0, 'f', 8).arg(path);
+            return;
+        }
+
+        phase.restart();
+        auto wf = std::make_shared<wfn::Wavefunction>();
+        QString readError;
+        if (!wfn::readStateFile(path, *wf, readError)) {
+            result.error = QStringLiteral("state file %1 could not be read: %2").arg(path, readError);
+            return;
+        }
+        data.insert(QStringLiteral("read_ms"), double(phase.elapsed()));
+        data.insert(QStringLiteral("energy"), energy);
+        data.insert(QStringLiteral("unit"), QStringLiteral("Eh"));
+        data.insert(QStringLiteral("converged"), wf->converged);
+        data.insert(QStringLiteral("scf_iterations"), wf->scfIterations);
+        data.insert(QStringLiteral("has_orbitals"), wf->hasOrbitals());
+        data.insert(QStringLiteral("electrons"), wf->electrons);
+        result.results = data;
+        result.wavefunction = std::move(wf);
         result.ok = true;
     }
 
@@ -236,13 +345,15 @@ CurcumaJob::~CurcumaJob()
     // this parent and left to the process exit: the thread object leaks for the few
     // seconds the program still exists, which is the better of the two.
     m_runner->detachFromOwner();
+    // Its finished handler is keyed to the runner, which now outlives this object.
+    disconnect(m_runner, &QThread::finished, nullptr, nullptr);
     m_runner->setParent(nullptr);
     m_runner = nullptr;
 }
 
 QStringList CurcumaJob::supportedCommands()
 {
-    return { QStringLiteral("sp"), QStringLiteral("rmsd") };
+    return { QStringLiteral("sp"), QStringLiteral("rmsd"), QStringLiteral("wavefunction") };
 }
 
 bool CurcumaJob::isRunning() const
@@ -277,7 +388,17 @@ QString CurcumaJob::start(const CurcumaJobRequest& request, QString* error, int*
     // interactive MD already owns a pool -- but a further request waits its turn
     // instead of being thrown away. It gets its id straight away, so the caller can
     // ask after it before it has run.
-    if (isRunning()) {
+    // A runner whose thread has ended but whose queued runnerDone() has not run yet is reaped
+    // here, so a job started straight after another one starts at once (and the queue, if any,
+    // moves first). The late finished handler then sees a different m_runner and only deletes.
+    if (m_runner && m_runner->isFinished())
+        runnerDone();
+
+    // Busy until runnerDone() has dropped the runner, not only while its thread runs: between the
+    // end of run() and the queued runnerDone() a second runner would overwrite m_runner, and the
+    // late runnerDone() then deleted that new, running thread (qFatal "QThread: Destroyed while
+    // thread is still running"; seen about once in 20-60 runs of test_curcumajob). Claude Generated 2026.
+    if (m_runner) {
         m_queue.append({ request, jobId });
         {
             QMutexLocker lock(&m_stateMutex);
@@ -309,7 +430,18 @@ void CurcumaJob::launch(const CurcumaJobRequest& request, const QString& jobId)
     // One connection, not two: the runner is dropped and the next one taken from
     // the queue in the same place, so there is no window in which m_runner points
     // at a thread that has already stopped.
-    connect(m_runner, &QThread::finished, this, &CurcumaJob::runnerDone);
+    Runner* runner = m_runner;
+    // The runner is the context object: if start() has reaped and deleted it already, Qt drops
+    // this queued call instead of running it on a dangling pointer (a SIGSEGV seen once in 60
+    // parallel ctest rounds when the context was `this`).
+    connect(m_runner, &QThread::finished, runner, [this, runner]() {
+        // Only the runner that finished is dropped, never a newer one.
+        if (runner != m_runner) {
+            runner->deleteLater();
+            return;
+        }
+        runnerDone();
+    });
     {
         QMutexLocker lock(&m_stateMutex);
         m_runningId = jobId;
@@ -363,5 +495,27 @@ void CurcumaJob::requestStop()
         emit finished(result);
     }
     if (m_runner)
+        m_runner->requestStop();
+}
+
+void CurcumaJob::cancel(const QString& jobId)
+{
+    // Claude Generated 2026 - One job only; the rest of the queue (e.g. the assistant's) stays.
+    for (int i = 0; i < m_queue.size(); ++i) {
+        if (m_queue.at(i).jobId != jobId)
+            continue;
+        const Pending pending = m_queue.takeAt(i);
+        {
+            QMutexLocker lock(&m_stateMutex);
+            m_queuedIds.removeAll(jobId);
+        }
+        CurcumaJobResult result;
+        result.jobId = jobId;
+        result.command = pending.request.command;
+        result.error = QStringLiteral("cancelled before it started");
+        emit finished(result);
+        return;
+    }
+    if (m_runner && m_runner->jobId() == jobId)
         m_runner->requestStop();
 }

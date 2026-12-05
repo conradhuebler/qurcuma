@@ -1,6 +1,6 @@
 # WP: Wavefunction, electron density and charge colouring
 
-Status: phase 1 ADDED (🤖 AI-generated, ⚙️ machine-tested; look on screen not confirmed by the operator). Scope: curcuma only (native GFN1/GFN2). No Molden, ORCA or cube.
+Status: phase 1 and phase 2 ADDED (🤖 AI-generated, ⚙️ machine-tested; look on screen not confirmed by the operator). Scope: curcuma only (native GFN1/GFN2). No Molden, ORCA or cube.
 
 ## Goal
 1. Run GFN2 with curcuma (`-wf_save state.json`), open the file in qurcuma, see molecular orbitals and the electron density.
@@ -8,9 +8,10 @@ Status: phase 1 ADDED (🤖 AI-generated, ⚙️ machine-tested; look on screen 
 
 ## Input
 - State file v1: curcuma branch `feature/wavefunction-restart`, `docs/WAVEFUNCTION_IO.md`, writer `xtb_wavefunction_io.cpp`, JSON or CBOR.
-- qurcuma parses the file itself (no curcuma API), so reading builds against any `external/curcuma`.
+- qurcuma parses the file itself (no curcuma API). Phase 2 works against the local `external/curcuma` at `443df79f` (operator decision, Dec 2026) and may use that branch's API; CI clones curcuma `master`, which has no `wf_save`, and is expected to lag until the branch is merged. Today the code uses only the controller key `wf_save`, so it should still compile against `master` (not tried); at run time such a build reports "curcuma wrote no wavefunction file", and the wavefunction checks of `test_curcumajob` would fail (CI runs no ctest).
 
 ## Use
+In qurcuma: Orbitals dock (View > Panels > Orbitals) > GFN2-xTB/GFN1-xTB > Calculate, or Tools > Calculate Orbitals and Density (also in the command palette). Charge and unpaired electrons come from the Simulation panel. Save State File... writes the result as CBOR or JSON.
 ```bash
 curcuma -sp mol.xyz -method gfn2 -wf_save state.json    # or state.cbor; a relative name goes into the BMT directory
 qurcuma state.json                                       # or File > Open Wavefunction..., or a click in the file list
@@ -27,11 +28,13 @@ Orbitals need a converged, restricted SCF (`wf_orbitals` not false); otherwise o
 4. **Charges**: "Charges:" row under "Colors" in the Display panel plus Look > Colour Scheme > Charges From: EEQ (GFN-FF) or GFN2 (Mulliken). `ChargeWorker` on its own thread runs curcuma `EnergyCalculator` (`gfnff`/`gfn2`, 1 thread, neutral); a matching state file supplies its GFN2 charges without a calculation; the NCI analysis' charges are used for their source. Colour scale -1 blue, 0 white, +1 red (legend under the combo), state line with range and sum.
    - A change of composition or atom order drops the charges at once; moved atoms (MD, edit) keep them until the new ones arrive; a 1 s poll of the structure catches MD, which moves atoms without `moleculeUpdated`.
 
-## Phase 2 (next): run from inside qurcuma
-Start the GFN2 calculation in qurcuma and show orbitals/density without the CLI. What is needed:
-- An `external/curcuma` with the state file (`feature/wavefunction-restart`, now checked out locally at `443df79f`). CI still clones curcuma `master` (CMake `GIT_TAG master`), so code that uses the branch's API breaks CI until the branch is merged; phase 1 does not use it.
-- A job that runs `-sp` with `wf_save` into the session directory, like `src/llm/curcumajob.cpp` (in process, own thread) or the calculation runner, then reads the written file with `wfn::readStateFile` and calls `MainWindow::showWavefunction()`. Alternative without a file: `wfn::parseStateDocument` on the JSON that curcuma builds in memory (needs a curcuma call that returns it instead of writing).
-- UI entry point: Compute mode (calculation toolbar) or the Orbital dock ("Calculate GFN2 orbitals" for the shown structure), with charge and spin from the simulation settings.
+## Phase 2: run from inside qurcuma
+- **Job**: `CurcumaJob` command `wavefunction` (`src/llm/curcumajob.cpp`): `EnergyCalculator` gfn1/gfn2 with `wf_save` = absolute path, charge and spin on the molecule, file parsed with `wfn::readStateFile` on the job thread, result carries the `wfn::Wavefunction`. Passes `wf_restart` and `scf_max_iterations` through (warm start later). One job at a time, queued with the assistant's jobs; output goes to the Output dock (LogHub).
+- **Files**: per-session `QTemporaryDir` `<tmp>/qurcuma-wfn-XXXXXX`, `<n>-<name>-<method>.cbor`, removed on exit; nothing in the project or a BMT folder. A stale `stop` in the CWD is removed before the run (the SCF polls it only with `wf_save`).
+- **Cancel**: drops the result only. curcuma's SCF has no in-process stop; its `stop` file in the process CWD would also end an interactive MD. A new calculation waits for the abandoned one.
+- **Attach**: `MainWindow::onWavefunctionJobFinished` calls `showWavefunction(wf, title)` only if the shown frame still matches the computed geometry (common shift allowed); otherwise "structure changed ... dropped". A running simulation refuses the start (atoms move). Unconverged SCF: curcuma's hard error is shown; its state file (no orbitals) stays in the session directory.
+- **UI choice**: charge and spin are read from the Simulation panel (one place for MD, optimisation and orbitals), shown read-only in the dock.
+- **Not done (fast updates, TODO)**: warm start from the previous state file, `-gpu cuda`, orbitals kept between geometry changes; curcuma writes the converged file twice (after the SCF and with the energy).
 
 ## Not in this package
 Molden/ORCA, cube export, ESP mapping, spin-polarised orbitals (the file has none), molecular charge for the computed "By Charge" charges (always 0).
@@ -48,4 +51,10 @@ Molden/ORCA, cube export, ESP mapping, spin-polarised orbitals (the file has non
 - `test_instancing_mirror` failed twice in about 20 runs (both directly after a full rebuild; once with a 216 x 153 px green box in section 6, the other time the sections were not logged); 18 runs after that passed. Cause not found.
 - GUI, headless `kwin_wayland --virtual` with an LD_PRELOAD driver (caffeine GFN2 state file opened as `qurcuma caffeine.gfn2.json`): Orbitals dock opens with the file, MO table, HOMO selected; HOMO 27596 triangles, LUMO 25760, density 57672 (0.15 Å, 668928 grid points, 17-20 ms per surface); Center keeps the surfaces (recomputed with the new shift); moving one atom by 0.5 Å removes them and shows the note, restoring the geometry brings them back. Screenshots looked at: HOMO as a π orbital with both lobes, density as one closed envelope, charge colours with negative carbonyl O and positive carbonyl C.
 - Charges in the GUI: EEQ computed in process (1-14 ms, -0.470 to 0.349 e); GFN2 from the file (-0.443 to 0.303 e); after opening the plain caffeine.xyz the GFN2 charges were computed in process in 20 ms and equal the file's to three decimals.
-- Not checked: the look by the operator, the Display panel's charge rows on screen (the panel was closed in the run), the headset, structures above ~100 atoms (grid time), files written on the GPU, a charge calculation during a running MD.
+- Not checked (phase 1): the look by the operator, the Display panel's charge rows on screen (the panel was closed in the run), the headset, files written on the GPU, a charge calculation during a running MD.
+
+### Phase 2 (Dec 2026, release build, 32 cores, CPU)
+- `test_curcumajob`: water GFN2 and GFN1 into a `QTemporaryDir`: converged, orbitals, 8 electrons, occupations 8.000000, geometry as sent; H3O+ with charge +1 has 8 electrons; `scf_max_iterations` 2 gives curcuma's "did not converge" and names the state file; a relative `wf_save` is refused; a cancelled queued job never runs; nothing left in the working directory. 400 direct runs without a failure after the runner race fix (`CurcumaJob::start` reaps a finished runner; the queue check waits for the previous thread to end).
+- Headless GUI (`kwin_wayland --virtual`, LD_PRELOAD driver, Tools > Calculate Orbitals and Density): dock reachable with nothing loaded; caffeine (24 atoms) SCF 25 ms, HOMO 17 ms, density 18 ms (668928 grid points); 231 atoms (`complex.xyz`, 598 electrons): SCF 0.68 s, file 2.9 MB CBOR read in 14 ms, HOMO 209 ms, density 369 ms (4476854 points, 583544 triangles); 309 atoms (`pep20-peptide.gfnff-min.xyz`, 878 electrons): SCF 1.27 s, 5.7 MB read in 22 ms, HOMO 416 ms, density 743-755 ms (8032014 points, 728316 triangles).
+- In the same runs: atoms and camera (rotation, distance, pan) unchanged after the result was attached; moving an atom during the SCF drops the result with the message; Cancel during the SCF, then Calculate again: queued behind the abandoned run, then shown; Save State File as JSON (24.6 MB for 309 atoms) reads back with the same electrons and coefficients (max |ΔC| = 0). Screenshots looked at: caffeine HOMO in the window and in the export (π orbital, two signs), peptide density as one envelope.
+- Not checked (phase 2): the look by the operator, GFN1 and charged/open-shell systems in the GUI (only in the test), a calculation next to a running assistant job, CI against curcuma `master`, memory use for large systems.

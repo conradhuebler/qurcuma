@@ -8,11 +8,17 @@
 
 #include "core/loghub.h"
 #include "llm/curcumajob.h"
+#include "wavefunction/wavefunction.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QEventLoop>
+#include <QFileInfo>
+#include <QHash>
+#include <QTemporaryDir>
+#include <QThread>
 #include <QTimer>
+#include <cmath>
 #include <cstdio>
 
 static int g_failed = 0;
@@ -146,6 +152,13 @@ int main(int argc, char** argv)
         request.atoms = water();
         request.controller.insert(QStringLiteral("method"), QStringLiteral("uff"));
 
+        // The previous run has reported, but its thread may still be winding down; a job started
+        // then is queued behind it (correctly). Let it end so "starts at once" is what is tested.
+        // Claude Generated 2026.
+        for (int i = 0; i < 500 && job.isRunning(); ++i)
+            QThread::msleep(2);
+        QCoreApplication::processEvents();
+
         QString firstError;
         QString secondError;
         int firstPosition = -1;
@@ -175,6 +188,113 @@ int main(int argc, char** argv)
 
         check(completed == QStringList({ first, second }),
             "both ran, in the order they were asked for");
+    }
+
+    // --- wavefunction: GFN2/GFN1 state file into a session directory ----------
+    // Claude Generated 2026 - the Orbitals dock's "Calculate" path (docs/WP-wavefunction.md).
+    {
+        QTemporaryDir session;
+        check(session.isValid(), "a session directory for the state files");
+        for (const QString method : { QStringLiteral("gfn2"), QStringLiteral("gfn1") }) {
+            CurcumaJobRequest request;
+            request.command = QStringLiteral("wavefunction");
+            request.atoms = water();
+            const QString path = session.filePath(QStringLiteral("water-%1.cbor").arg(method));
+            request.controller.insert(QStringLiteral("method"), method);
+            request.controller.insert(QStringLiteral("wf_save"), path);
+            QString error;
+            const CurcumaJobResult result = runJob(job, request, error);
+            check(result.ok, QStringLiteral("%1 water with wf_save runs").arg(method)
+                    + (result.ok ? QString() : QStringLiteral(" [%1]").arg(result.error)));
+            check(QFileInfo::exists(path), QStringLiteral("and writes the state file to the absolute path"));
+            const wfn::Wavefunction* wf = result.wavefunction.get();
+            check(wf && wf->converged && wf->hasOrbitals(), "the parsed result is converged and has orbitals");
+            if (wf) {
+                check(std::abs(wf->electrons - 8.0) < 1e-9, QStringLiteral("8 valence electrons (file: %1)").arg(wf->electrons));
+                check(std::abs(wf->occupationSum() - 8.0) < 1e-6,
+                    QStringLiteral("occupations sum to 8 (%1)").arg(wf->occupationSum(), 0, 'f', 6));
+                check(wf->method == method, QStringLiteral("method %1 in the file").arg(wf->method));
+                check(wf->atomCount() == 3 && wf->atomicCharges.size() == 3, "three atoms with charges");
+                check(std::abs(wf->positionsAngstrom[1][0] - 0.758) < 1e-5, "geometry as sent (Angstrom)");
+            }
+            std::printf("    %s: SCF %.0f ms, read %.0f ms\n", qPrintable(method),
+                result.results.value(QStringLiteral("scf_ms")).toDouble(),
+                result.results.value(QStringLiteral("read_ms")).toDouble());
+        }
+
+        // Charge travels on the molecule: H3O+ has 8 valence electrons, as water.
+        {
+            CurcumaJobRequest request;
+            request.command = QStringLiteral("wavefunction");
+            request.atoms = water();
+            moldata::Atom h3;
+            h3.element = QStringLiteral("H");
+            h3.position = QVector3D(0.0f, -0.4f, 0.9f);
+            request.atoms.append(h3);
+            request.charge = 1;
+            request.controller.insert(QStringLiteral("wf_save"), session.filePath(QStringLiteral("h3o.json")));
+            QString error;
+            const CurcumaJobResult result = runJob(job, request, error);
+            check(result.ok && result.wavefunction && std::abs(result.wavefunction->electrons - 8.0) < 1e-9,
+                QStringLiteral("charge +1 reaches curcuma (H3O+: 8 electrons)")
+                    + (result.ok ? QString() : QStringLiteral(" [%1]").arg(result.error)));
+        }
+
+        // Non-convergence is an error with curcuma's reason; the state at the limit is still written.
+        {
+            CurcumaJobRequest request;
+            request.command = QStringLiteral("wavefunction");
+            request.atoms = water();
+            const QString path = session.filePath(QStringLiteral("unconverged.json"));
+            request.controller.insert(QStringLiteral("wf_save"), path);
+            request.controller.insert(QStringLiteral("scf_max_iterations"), 2);
+            QString error;
+            const CurcumaJobResult result = runJob(job, request, error);
+            check(!result.ok && result.error.contains(QStringLiteral("converge")) && !result.wavefunction,
+                QStringLiteral("an unconverged SCF is reported as such [%1]").arg(result.error.left(120)));
+            check(result.results.value(QStringLiteral("state_file")).toString() == path,
+                "and its state file (for wf_restart) is named in the result");
+        }
+
+        // A relative path would land in a BMT folder of the working directory: refused.
+        {
+            CurcumaJobRequest request;
+            request.command = QStringLiteral("wavefunction");
+            request.atoms = water();
+            request.controller.insert(QStringLiteral("wf_save"), QStringLiteral("state.json"));
+            QString error;
+            const CurcumaJobResult result = runJob(job, request, error);
+            check(!result.ok && result.error.contains(QStringLiteral("absolute")),
+                "a relative wf_save is refused");
+        }
+
+        // Cancelling a queued job removes only that job.
+        {
+            CurcumaJobRequest request;
+            request.command = QStringLiteral("wavefunction");
+            request.atoms = water();
+            request.controller.insert(QStringLiteral("wf_save"), session.filePath(QStringLiteral("a.cbor")));
+            CurcumaJobRequest second = request;
+            second.controller.insert(QStringLiteral("wf_save"), session.filePath(QStringLiteral("b.cbor")));
+            QStringList done;
+            QHash<QString, CurcumaJobResult> results;
+            QEventLoop loop;
+            auto conn = QObject::connect(&job, &CurcumaJob::finished, &loop, [&](const CurcumaJobResult& r) {
+                done << r.jobId;
+                results.insert(r.jobId, r);
+                if (done.size() == 2)
+                    loop.quit();
+            });
+            QTimer::singleShot(120000, &loop, [&loop] { loop.quit(); });
+            const QString a = job.start(request);
+            const QString b = job.start(second);
+            job.cancel(b);
+            loop.exec();
+            QObject::disconnect(conn);
+            check(results.value(b).error.contains(QStringLiteral("cancelled")) && !QFileInfo::exists(session.filePath(QStringLiteral("b.cbor"))),
+                "a cancelled queued job never runs");
+            check(results.value(a).ok, "the running one is not affected");
+        }
     }
 
     // --- nothing was left behind --------------------------------------------

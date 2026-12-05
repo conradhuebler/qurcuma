@@ -156,7 +156,11 @@ int registerComputeTools(ToolRegistry& registry, const ComputeToolContext& conte
     QObject::connect(job, &CurcumaJob::finished, job, [store](const CurcumaJobResult& result) {
         {
             QMutexLocker lock(&store->mutex);
-            store->finished.insert(result.jobId, result);
+            // Claude Generated 2026 - the parsed wavefunction (MB for large systems) is the
+            // Orbitals dock's; the store keeps only what a tool reports.
+            CurcumaJobResult kept = result;
+            kept.wavefunction.reset();
+            store->finished.insert(result.jobId, kept);
             store->order.append(result.jobId);
         }
         store->arrived.wakeAll();

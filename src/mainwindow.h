@@ -84,6 +84,8 @@ class QDialog;                  // Claude Generated 2026 - host for the modeless
 class CalculationRunner;        // Claude Generated 2026 - WP T3 external-process orchestration
 class ToolDispatcher;           // Claude Generated 2026 - tool layer (core/tooldispatcher.h)
 class CurcumaJob;               // Claude Generated 2026 - in-process calculation
+struct CurcumaJobResult;        // Claude Generated 2026 - result of the wavefunction calculation
+class QTemporaryDir;            // Claude Generated 2026 - session directory of computed state files
 struct ToolResult;              // Claude Generated 2026 - core/tool.h
 #ifdef USE_LLM
 class ChatDock;                 // Claude Generated 2026 - CuteChat
@@ -548,9 +550,12 @@ private:
 
     // Claude Generated 2026 - Wavefunction (curcuma -wf_save state file): orbitals and density as
     // isosurfaces, Mulliken charges for "By Charge". showWavefunction() is the one entry point, for a
-    // file (loadMoleculeFile) and later for an in-memory result of an in-app run.
+    // file (loadMoleculeFile) and for the result of an in-app run (startWavefunctionCalculation).
+    // It only attaches the wavefunction to the shown structure: atoms, file, trajectory and camera
+    // are not touched. @p title names it in the Orbitals dock (empty: the file name).
     void setupWavefunction();
-    void showWavefunction(std::shared_ptr<const wfn::Wavefunction> wavefunction);
+    void showWavefunction(std::shared_ptr<const wfn::Wavefunction> wavefunction,
+        const QString& title = QString());
     void clearWavefunction();
     /// Does the shown frame carry the wavefunction's atoms (same elements, same geometry up to one
     /// common shift)? On true, @p offset is the shift (viewer minus file), Angstrom.
@@ -566,6 +571,20 @@ private:
     QThread* m_wavefunctionThread = nullptr;
     WavefunctionWorker* m_wavefunctionWorker = nullptr;
     quint64 m_surfaceRequestId = 0;
+
+    // Claude Generated 2026 - Phase 2: GFN2/GFN1 SCF for the shown structure through m_curcumaJob
+    // ("wavefunction" command), state file into a per-session temporary directory.
+    void startWavefunctionCalculation(const QString& method);
+    void cancelWavefunctionCalculation();
+    void onWavefunctionJobFinished(const CurcumaJobResult& result);
+    /// Save the state file behind the shown wavefunction to a path the user picks (JSON or CBOR).
+    void saveWavefunctionStateFile();
+    QString m_wfnJobId;                 // the calculation on its way (empty: none)
+    QString m_wfnJobMethod;
+    QString m_wfnJobStructureName;      // what the structure was called when it started
+    std::unique_ptr<QTemporaryDir> m_wfnSessionDir;  // created on first use, removed on exit
+    int m_wfnRunCounter = 0;
+    QAction* m_calcOrbitalsAction = nullptr;
 
     // Claude Generated 2026 - Charges for "By Charge" (EEQ or GFN2), computed by ChargeWorker on its
     // own thread for the structure shown, or taken from a matching wavefunction file.
