@@ -15,6 +15,7 @@
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
@@ -238,6 +239,35 @@ int main(int argc, char** argv)
             check(result.ok && result.wavefunction && std::abs(result.wavefunction->electrons - 8.0) < 1e-9,
                 QStringLiteral("charge +1 reaches curcuma (H3O+: 8 electrons)")
                     + (result.ok ? QString() : QStringLiteral(" [%1]").arg(result.error)));
+        }
+
+        // Claude Generated 2026 - the plain single point honours the charge too (Calculation
+        // panel, task "Single point"): GFN2 H3O+ with charge +1 differs from the same atoms
+        // computed neutral (9 electrons), and the charge is reported back.
+        {
+            auto h3o = [] {
+                QVector<moldata::Atom> atoms = water();
+                moldata::Atom h3;
+                h3.element = QStringLiteral("H");
+                h3.position = QVector3D(0.0f, -0.4f, 0.9f);
+                atoms.append(h3);
+                return atoms;
+            };
+            CurcumaJobRequest request;
+            request.command = QStringLiteral("sp");
+            request.atoms = h3o();
+            request.controller.insert(QStringLiteral("method"), QStringLiteral("gfn2"));
+            QString error;
+            const CurcumaJobResult neutral = runJob(job, request, error);
+            request.charge = 1;
+            const CurcumaJobResult cation = runJob(job, request, error);
+            const double eN = neutral.results.value(QStringLiteral("energy")).toDouble();
+            const double eC = cation.results.value(QStringLiteral("energy")).toDouble();
+            std::printf("    sp gfn2 H3O+: gap %.3f eV, %d charges\n", cation.results.value(QStringLiteral("homo_lumo_gap_ev")).toDouble(),
+                int(cation.results.value(QStringLiteral("charges")).toArray().size()));
+            check(neutral.ok && cation.ok && std::abs(eN - eC) > 1e-3
+                      && cation.results.value(QStringLiteral("charge")).toInt() == 1,
+                QStringLiteral("sp: GFN2 charge +1 reaches curcuma (E0 = %1, E+ = %2 Eh)").arg(eN, 0, 'f', 6).arg(eC, 0, 'f', 6));
         }
 
         // Non-convergence is an error with curcuma's reason; the state at the limit is still written.

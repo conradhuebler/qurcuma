@@ -12,7 +12,6 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
-#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -58,17 +57,15 @@ OrbitalDock::OrbitalDock(QWidget* parent)
 
     // --- calculation (always visible, also with nothing loaded) ------------
     // Claude Generated 2026 - phase 2: compute the shown structure in process.
-    auto* calcBox = new QGroupBox(tr("Calculate for the shown structure"), root);
+    // Since U3 (docs/WP-compute-unification.md) a viewer: Recalculate drives the Calculation panel.
+    auto* calcBox = new QGroupBox(tr("Source"), root);
     auto* calcColumn = new QVBoxLayout(calcBox);
     auto* calcRow = new QHBoxLayout;
-    m_methodCombo = new QComboBox(calcBox);
-    m_methodCombo->addItem(QStringLiteral("GFN2-xTB"), QStringLiteral("gfn2"));
-    m_methodCombo->addItem(QStringLiteral("GFN1-xTB"), QStringLiteral("gfn1"));
-    m_methodCombo->setToolTip(tr("Semi-empirical tight-binding method of the SCF (curcuma, native)."));
-    calcRow->addWidget(m_methodCombo);
-    m_calcButton = new QPushButton(tr("Calculate"), calcBox);
-    m_calcButton->setToolTip(tr("Run the SCF for the structure shown now and show its orbitals and "
-                                "electron density. Runs in the background; the structure is not changed."));
+    m_calcButton = new QPushButton(tr("Recalculate"), calcBox);
+    m_calcButton->setToolTip(tr("Run a single point with orbitals for the structure shown now, through the "
+                                "Calculation panel (task Single point, GFN1 or GFN2), with the method "
+                                "of the orbitals shown here (GFN2-xTB before the first one). Runs in the "
+                                "background; the structure is not changed."));
     calcRow->addWidget(m_calcButton);
     m_saveButton = new QPushButton(tr("Save State File..."), calcBox);
     m_saveButton->setToolTip(tr("Save the wavefunction (curcuma state file, JSON or CBOR) to a file "
@@ -79,8 +76,8 @@ OrbitalDock::OrbitalDock(QWidget* parent)
     calcColumn->addLayout(calcRow);
     m_chargeSpinLabel = new QLabel(calcBox);
     m_chargeSpinLabel->setWordWrap(true);
-    m_chargeSpinLabel->setToolTip(tr("Set charge and unpaired electrons in the Simulation panel "
-                                     "(Method section); MD, optimisation and orbitals use the same values."));
+    m_chargeSpinLabel->setToolTip(tr("Set charge and unpaired electrons in the Calculation panel "
+                                     "(Method section); every task uses the same values."));
     calcColumn->addWidget(m_chargeSpinLabel);
     m_calcStatusLabel = new QLabel(calcBox);
     m_calcStatusLabel->setWordWrap(true);
@@ -94,7 +91,8 @@ OrbitalDock::OrbitalDock(QWidget* parent)
     rootColumn->addWidget(m_pages, 1);
 
     // --- page 0: nothing loaded -------------------------------------------
-    auto* empty = new QLabel(tr("No wavefunction yet.\n\nPress Calculate above, or open a state file "
+    auto* empty = new QLabel(tr("No wavefunction yet.\n\nPress Recalculate above, run a Single point with "
+                                "run a GFN1/GFN2 single point in the Calculation panel, or open a state file "
                                 "written by curcuma -wf_save (File > Open Wavefunction...)."), m_pages);
     empty->setAlignment(Qt::AlignCenter);
     empty->setWordWrap(true);
@@ -205,7 +203,7 @@ OrbitalDock::OrbitalDock(QWidget* parent)
         if (m_calcRunning)
             emit cancelRequested();
         else
-            emit calculateRequested(calculationMethod());
+            emit recalculateRequested();
     });
     connect(m_saveButton, &QPushButton::clicked, this, &OrbitalDock::saveRequested);
     connect(m_orbitalRadio, &QRadioButton::toggled, this, [this](bool orbital) {
@@ -331,21 +329,17 @@ void OrbitalDock::updateModeControls()
 }
 
 // Claude Generated 2026 - in-process calculation (phase 2).
-QString OrbitalDock::calculationMethod() const
-{
-    return m_methodCombo->currentData().toString();
-}
-
 void OrbitalDock::setCalculationMethod(const QString& method)
 {
-    const int i = m_methodCombo->findData(method.toLower());
-    if (i >= 0)
-        m_methodCombo->setCurrentIndex(i);
+    m_method = method.toLower();
+    m_calcButton->setText(m_calcRunning ? tr("Cancel")
+        : (m_method == QLatin1String("gfn1") || m_method == QLatin1String("gfn2"))
+            ? tr("Recalculate (%1)").arg(m_method.toUpper()) : tr("Recalculate"));
 }
 
 void OrbitalDock::setChargeSpin(int charge, int spin)
 {
-    m_chargeSpinLabel->setText(tr("Charge %1, unpaired electrons %2 (from the Simulation panel)")
+    m_chargeSpinLabel->setText(tr("Charge %1, unpaired electrons %2 (from the Calculation panel)")
                                    .arg(charge > 0 ? QStringLiteral("+%1").arg(charge) : QString::number(charge))
                                    .arg(spin));
 }
@@ -353,8 +347,7 @@ void OrbitalDock::setChargeSpin(int charge, int spin)
 void OrbitalDock::setCalculationRunning(bool running)
 {
     m_calcRunning = running;
-    m_calcButton->setText(running ? tr("Cancel") : tr("Calculate"));
-    m_methodCombo->setEnabled(!running);
+    setCalculationMethod(m_method);  // the button text
 }
 
 void OrbitalDock::setCalculationStatus(const QString& text, bool error)

@@ -23,7 +23,8 @@
 
 namespace remote {
 
-constexpr int kProtocolVersion = 1;
+/// 2 (Dec 2026): frames carry externalWork (flag 8); a version-1 peer is refused at hello.
+constexpr int kProtocolVersion = 2;
 constexpr qint64 kMaxFileBytes = 64LL * 1024 * 1024;      ///< per uploaded file
 constexpr qint64 kMaxSessionBytes = 256LL * 1024 * 1024;  ///< per session
 

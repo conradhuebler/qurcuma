@@ -113,7 +113,7 @@ SettingsDialog::SettingsDialog(Settings& settings, QWidget* parent, Tab tab)
         { DisplayTab, "video-display", QStyle::SP_DesktopIcon, tr("Display"),
           tr("How the viewer places a structure when it is loaded") },
         { ComputersTab, "network-server", QStyle::SP_DriveNetIcon, tr("Computers"),
-          tr("Computers for remote runs (Simulation panel, Compute on)") },
+          tr("Computers for remote runs (Calculation panel, Compute on)") },
         { OperatorTab, "user-identity", QStyle::SP_DirHomeIcon, tr("Operator"),
           tr("Author and license metadata embedded into exported images") } };
     for (const TabLook& l : looks) {
@@ -319,7 +319,7 @@ QWidget* SettingsDialog::buildComputersTab()
 {
     auto* page = new QWidget(this);
     auto* outer = new QVBoxLayout(page);
-    outer->addWidget(makeIntro(page, tr("Computers for remote runs, offered under Compute on in the Simulation panel. Add, "
+    outer->addWidget(makeIntro(page, tr("Computers for remote runs, offered under Compute on in the Calculation panel. Add, "
                                         "Edit and Remove take effect at once and are not undone by Cancel.")));
 
     auto* row = new QHBoxLayout;

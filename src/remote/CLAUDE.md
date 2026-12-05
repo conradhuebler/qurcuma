@@ -2,7 +2,8 @@
 
 Plan and decisions: `docs/WP-remote-compute-vr.md`. Stages R1 (protocol, server), R2 (client, ssh tunnel, dock selection) R3 (connection loss, capabilities) and R4 (full trajectory in the session directory) are in.
 
-- `protocol.*`: JSON control messages, binary frames and file uploads (little-endian, float32 positions), file policy (`applyFilePolicy`). Qt Core/Gui only.
+- `protocol.*`: JSON control messages, binary frames and file uploads (little-endian, float32 positions), file policy (`applyFilePolicy`). Qt Core/Gui only. `kProtocolVersion` 2 (Dec 2026): frames carry `externalWork` (flag 8); client and server must match.
+- The server runs MD and optimisation only: a `start` with mode "sp"/"mc" is refused; the panel runs single points locally (remote SP is WP-compute-unification U5).
 - `serversession.*`: one authenticated WebSocket connection driving a `LocalBackend`; session directory `<root>/<stamp>/{in,out}` is the process working directory, so a server process serves one session.
 - `server_main.cpp`: `qurcuma-server --port N --token T [--root D] [--once]`, listens on 127.0.0.1 only, token of at least 16 characters.
 - Connection loss: the server keeps a run going for `--grace` seconds (default 60) with the grab force cleared; the client reconnects (hello with `attach` and the session name, restarting the ssh forward if needed) for 60 s. A run that ends meanwhile hands its `finished` message to the returning client. After the grace period the run is stopped and the session ends. `RemoteServer` holds the one-session policy.

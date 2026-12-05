@@ -62,6 +62,7 @@ bool fail(QString* error, const QString& msg)
 constexpr quint8 kFlagBonds = 1;
 constexpr quint8 kFlagEvents = 2;
 constexpr quint8 kFlagNci = 4;
+constexpr quint8 kFlagExternalWork = 8;  // protocol 2 (Dec 2026): work of the configured potentials
 constexpr qint32 kMaxAtoms = 50'000'000;  // sanity bound against corrupt counts
 
 } // namespace
@@ -162,6 +163,8 @@ QByteArray encodeFrame(const SimulationFrame& f)
         flags |= kFlagEvents;
     if (!f.nciContacts.isEmpty())
         flags |= kFlagNci;
+    if (f.externalWork != 0.0)
+        flags |= kFlagExternalWork;
     w.put<quint8>(flags);
     w.put<qint32>(f.step);
     w.put<double>(f.energy);
@@ -214,6 +217,8 @@ QByteArray encodeFrame(const SimulationFrame& f)
             w.put<qint32>(c.motif);
         }
     }
+    if (flags & kFlagExternalWork)
+        w.put<double>(f.externalWork);
     return w.buf;
 }
 
@@ -291,6 +296,8 @@ bool decodeFrame(const QByteArray& m, SimulationFrame& f, QString* error)
             f.nciContacts.append(c);
         }
     }
+    if (flags & kFlagExternalWork)
+        f.externalWork = r.get<double>();
     if (!r.ok || r.pos != m.size())
         return fail(error, QStringLiteral("frame truncated or has trailing bytes"));
     return true;

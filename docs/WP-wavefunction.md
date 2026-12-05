@@ -11,7 +11,7 @@ Status: phase 1 and phase 2 ADDED (🤖 AI-generated, ⚙️ machine-tested; loo
 - qurcuma parses the file itself (no curcuma API). Phase 2 works against the local `external/curcuma` at `443df79f` (operator decision, Dec 2026) and may use that branch's API; CI clones curcuma `master`, which has no `wf_save`, and is expected to lag until the branch is merged. Today the code uses only the controller key `wf_save`, so it should still compile against `master` (not tried); at run time such a build reports "curcuma wrote no wavefunction file", and the wavefunction checks of `test_curcumajob` would fail (CI runs no ctest).
 
 ## Use
-In qurcuma: Orbitals dock (View > Panels > Orbitals) > GFN2-xTB/GFN1-xTB > Calculate, or Tools > Calculate Orbitals and Density (also in the command palette). Charge and unpaired electrons come from the Simulation panel. Save State File... writes the result as CBOR or JSON.
+In qurcuma (since Dec 2026, [WP-compute-unification.md](WP-compute-unification.md) U3): Calculation panel > Task "Single point" > "Orbitals and density" > ▶, or Recalculate in the Orbitals dock, or Tools > Calculate Orbitals and Density (also in the command palette); both set the panel to that task and run it. Charge and unpaired electrons come from the Calculation panel. Save State File... writes the result as CBOR or JSON.
 ```bash
 curcuma -sp mol.xyz -method gfn2 -wf_save state.json    # or state.cbor; a relative name goes into the BMT directory
 qurcuma state.json                                       # or File > Open Wavefunction..., or a click in the file list

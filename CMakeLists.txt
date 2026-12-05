@@ -326,6 +326,7 @@ set(HEADERS
     src/simulationbackend.h
     src/moleculetypes.h
     src/simulationcontrolwidget.h  # Claude Generated - Interactive Simulation Integration
+    src/methodcatalog.h  # Claude Generated 2026 - methods/solvers per task (WP compute unification)
     src/simulationparameterswidget.h  # Claude Generated 2026 - All parameters tab (Q_OBJECT)
     src/snapshotswidget.h  # Claude Generated 2026 - Snapshot history foundation
     src/rmsdwidget.h  # Claude Generated 2026 - RMSD / align tool (Analysis dock)
@@ -729,6 +730,9 @@ target_include_directories(test_recipes PRIVATE
     ${curcuma_SOURCE_DIR}/external
     ${curcuma_BINARY_DIR}
 )
+# Claude Generated 2026 - registered with the method/task catalogue tests (WP compute unification).
+add_test(NAME recipes COMMAND test_recipes)
+set_tests_properties(recipes PROPERTIES LABELS qurcuma)
 
 # Builder auto-hydrogen test - Claude Generated 2026
 # Header-only use of MoleculeViewer's Atom/Bond types; no GUI, no Quick3D.
@@ -1103,6 +1107,8 @@ if(TARGET Qt6::WebSockets)
 
     add_executable(test_remote_protocol tests/test_remote_protocol.cpp)
     target_link_libraries(test_remote_protocol PRIVATE qurcuma_remote)
+    add_test(NAME remote_protocol COMMAND test_remote_protocol)  # Claude Generated 2026
+    set_tests_properties(remote_protocol PROPERTIES LABELS qurcuma)
     add_executable(test_remote_loopback tests/test_remote_loopback.cpp)
     target_link_libraries(test_remote_loopback PRIVATE qurcuma_remote)
     add_executable(test_remote_reconnect tests/test_remote_reconnect.cpp)

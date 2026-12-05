@@ -7,7 +7,10 @@
 //  - the lesson's optional panel list;
 //  - recipes: a recipe never changes method, charge, spin or the working
 //    preferences, and a built-in switches off every feature it does not use;
-//  - the All parameters tab's condition grammar and the per-run parameter log.
+//  - the All parameters tab's condition grammar and the per-run parameter log;
+//  - the Calculation panel's task in JSON ("sp"/"mc", old files) and the method/solver
+//    catalogue (methodcatalog.h): which method is offered for which task, the charge/spin
+//    warning, RFO kept out, the curcuma verbs of the toolbar (Claude Generated 2026).
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -16,6 +19,7 @@
 #include <string>
 
 #include "lesson.h"
+#include "methodcatalog.h"
 #include "recipe.h"
 #include "simparameters.h"
 #include "runlog.h"
@@ -262,6 +266,73 @@ int main()
             && text.contains(QStringLiteral("seed = 7 (default -1) [All parameters]"))
             && text.contains(QStringLiteral("dump_frequency = 1 (default 50) [fixed by qurcuma]")),
         "the Output summary names value, default and source");
+
+    // --- Task in JSON (WP compute unification U1) ----------------------------------
+    {
+        SimulationConfig sp;
+        sp.mode = SimulationConfig::Mode::SinglePoint;
+        sp.method = QStringLiteral("gfn2");
+        const QJsonObject spJson = simConfigToJson(sp);
+        check(spJson.value(QStringLiteral("mode")).toString() == QStringLiteral("sp"),
+            "a single point is stored as mode \"sp\"");
+        const SimulationConfig spBack = simConfigFromJson(spJson);
+        check(spBack.mode == SimulationConfig::Mode::SinglePoint
+                && simConfigToJson(spBack) == spJson, "and reads back unchanged");
+        SimulationConfig mc;
+        mc.mode = SimulationConfig::Mode::MonteCarlo;
+        check(simConfigFromJson(simConfigToJson(mc)).mode == SimulationConfig::Mode::MonteCarlo,
+            "Monte Carlo round-trips as \"mc\"");
+        QJsonObject old = simConfigToJson(SimulationConfig());
+        old.insert(QStringLiteral("mode"), QStringLiteral("opt"));
+        const SimulationConfig oldBack = simConfigFromJson(old);
+        check(oldBack.mode == SimulationConfig::Mode::GeometryOptimization,
+            "a lesson from before the task key reads as before (opt)");
+        old.insert(QStringLiteral("mode"), QStringLiteral("something-new"));
+        check(simConfigFromJson(old).mode == SimulationConfig::Mode::MolecularDynamics,
+            "an unknown mode reads as MD");
+        // A recipe sets the task (its protocol carries mode), but keeps the method.
+        const SimulationConfig relaxed = recipes::apply(sp, recipes::builtIn().first());
+        check(relaxed.mode == SimulationConfig::Mode::GeometryOptimization && relaxed.method == QStringLiteral("gfn2"),
+            "a recipe turns a single point into its own task and keeps the method");
+    }
+
+    // --- Method and solver catalogue (U0, U2) ---------------------------------------
+    {
+        using M = SimulationConfig::Mode;
+        const auto all = [](const QString&) { return true; };
+        const auto plain = [](const QString& k) {  // this build: no TBLite/xtb/ORCA
+            return !k.startsWith(QStringLiteral("xtb-")) && !k.startsWith(QStringLiteral("tblite-"))
+                && k != QStringLiteral("ipea1") && !k.endsWith(QStringLiteral("-3c"));
+        };
+        const QStringList md = methodcatalog::offered(M::MolecularDynamics, plain);
+        check(md.mid(0, 4) == QStringList({ "gfnff", "uff", "gfn2", "gfn1" }),
+            "MD offers the four former methods first, in their old order");
+        check(md.contains(QStringLiteral("pm3")) && !md.contains(QStringLiteral("eht")),
+            "MD offers NDDO but not EHT (no gradient)");
+        check(methodcatalog::offered(M::SinglePoint, plain).contains(QStringLiteral("eht")),
+            "a single point offers EHT");
+        check(!methodcatalog::offered(M::MolecularDynamics, all).contains(QStringLiteral("r2scan-3c"))
+                && methodcatalog::offered(M::GeometryOptimization, all).contains(QStringLiteral("r2scan-3c")),
+            "an ORCA method is offered for optimisation, not for MD");
+        check(!md.contains(QStringLiteral("xtb-gfn2")), "methods not compiled in are left out");
+        for (const char* hidden : { "cg", "deltaml", "d3" })
+            check(!methodcatalog::offered(M::SinglePoint, all).contains(QLatin1String(hidden)),
+                std::string("never offered: ") + hidden);
+        check(methodcatalog::chargeSpinWarning(QStringLiteral("gfn2"), 1, 1).isEmpty()
+                && methodcatalog::chargeSpinWarning(QStringLiteral("pm3"), 0, 0).isEmpty(),
+            "no warning for GFN2 or for a neutral singlet");
+        check(methodcatalog::chargeSpinWarning(QStringLiteral("pm3"), 1, 0).contains(QStringLiteral("ignores the charge")),
+            "PM3 with a charge: ignored");
+        check(methodcatalog::chargeSpinWarning(QStringLiteral("gfnff"), 1, 0).contains(QStringLiteral("may ignore")),
+            "GFN-FF with a charge: may be ignored");
+        check(!methodcatalog::offeredSolvers().contains(QStringLiteral("native_rfo"))
+                && methodcatalog::offeredSolvers().first() == QStringLiteral("auto"),
+            "RFO is not offered; auto comes first");
+        const QStringList verbs = methodcatalog::curcumaVerbs();
+        check(verbs.contains(QStringLiteral("-sp")) && verbs.contains(QStringLiteral("-hessian"))
+                && verbs.contains(QStringLiteral("-confsearch")) && !verbs.contains(QStringLiteral("--energy")),
+            "the toolbar completer has curcuma's verbs");
+    }
 
     std::cout << std::endl;
     if (g_failures == 0) {

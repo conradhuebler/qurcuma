@@ -403,7 +403,7 @@ int registerSimulationTools(ToolRegistry& registry, const SimulationToolContext&
             "Returns at once -- the run keeps going and updates the view; ask "
             "simulation_status, with wait_seconds to be told when it ends. The geometry it "
             "leaves behind becomes the current structure. Anything not named keeps the "
-            "setting standing in the Simulation dock.");
+            "setting standing in the Calculation panel.");
         spec.effect = ToolEffect::Compute;
         spec.affinity = ToolAffinity::Gui;
         spec.paramSchema = schema(R"JSON({

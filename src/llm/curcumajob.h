@@ -41,7 +41,8 @@ struct CurcumaJobRequest {
     QVector<moldata::Atom> atoms;       ///< the structure, or the reference for rmsd
     QVector<moldata::Atom> secondAtoms; ///< the target, for commands that take two
     QJsonObject controller;             ///< curcuma controller, module-nested
-    /// "wavefunction" only (Claude Generated 2026): total charge and unpaired electrons.
+    /// "sp" and "wavefunction" (Claude Generated 2026): total charge and unpaired electrons;
+    /// for "sp" a "charge"/"spin" key of the controller wins.
     int charge = 0;
     int spin = 0;
 };

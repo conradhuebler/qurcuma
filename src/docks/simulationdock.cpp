@@ -55,7 +55,7 @@ void SimulationDock::setupUI()
     connect(m_viewOptionsSection, &CollapsibleSection::expandedChanged, this,
         [expandKey](bool on) { QSettings().setValue(expandKey, on); });
     simLayout->addWidget(m_viewOptionsSection);
-    m_tabs->addTab(simPage, tr("Simulation"));
+    m_tabs->addTab(simPage, tr("Calculation"));  // was "Simulation" (WP compute unification)
 
     // Claude Generated 2026 - UX stage 6 S3: every simplemd parameter, generated from
     // curcuma's ParameterRegistry, next to the hand-built Simulation tab. It shows the

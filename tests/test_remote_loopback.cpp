@@ -146,6 +146,17 @@ int main(int argc, char* argv[])
         errors.clear();
     }
 
+    // Claude Generated 2026 - a single point is not a server task (WP compute unification U5): refused by name
+    {
+        SimulationConfig sp = optConfig();
+        sp.mode = SimulationConfig::Mode::SinglePoint;
+        client.sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{ { "type", "start" }, { "config", remote::configToJson(sp) },
+            { "atoms", remote::atomsToJson(distortedWater()) }, { "bonds", remote::bondsToJson({}) } }).toJson(QJsonDocument::Compact)));
+        CHECK(waitFor([&] { return !errors.isEmpty(); }, 5000));
+        CHECK(frames == 0 && !finished && errors.first().contains("MD and optimisations only"));
+        errors.clear();
+    }
+
     client.sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{ { "type", "start" },
         { "config", remote::configToJson(optConfig()) }, { "atoms", remote::atomsToJson(distortedWater()) },
         { "bonds", remote::bondsToJson({ { 0, 1, 1 }, { 0, 2, 1 } }) } }).toJson(QJsonDocument::Compact)));

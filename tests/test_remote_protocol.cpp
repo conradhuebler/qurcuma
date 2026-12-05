@@ -42,6 +42,7 @@ static SimulationFrame sampleFrame()
     c.distance = 3.5f; c.angle = 12.f; c.offset = 1.25f; c.score = 0.75f;
     c.energy = -4.5; c.hasEnergy = true; c.motif = 2;
     f.nciContacts.append(c);
+    f.externalWork = -0.03125;  // protocol 2: work of the configured potentials
     return f;
 }
 
@@ -67,6 +68,7 @@ int main(int argc, char* argv[])
         CHECK(g.nciContacts.size() == 1 && g.nciContacts[0].ringA.size() == 3 && g.nciContacts[0].ringB.size() == 2);
         CHECK(g.nciContacts[0].kind == nci::Kind::PiStacking && g.nciContacts[0].hasEnergy
               && g.nciContacts[0].energy == -4.5 && g.nciContacts[0].motif == 2 && g.nciContacts[0].offset == 1.25f);
+        CHECK(g.externalWork == f.externalWork);
 
         // every truncation of a valid message is rejected, none crashes
         int accepted = 0;
@@ -85,6 +87,7 @@ int main(int argc, char* argv[])
         CHECK(bytes.size() == 1 + 1 + 4 + 4 * 8 + 4 + 1000 * 12);
         SimulationFrame g;
         CHECK(remote::decodeFrame(bytes, g, nullptr) && g.bonds.empty() && g.topologyVersion == -1 && g.events.isEmpty());
+        CHECK(g.externalWork == 0.0);
     }
 
     // a corrupt atom count must not allocate or read past the message

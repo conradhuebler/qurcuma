@@ -234,6 +234,16 @@ void ServerSession::handleStart(const QJsonObject& msg)
         sendError(err);
         return;
     }
+    // Claude Generated 2026 - the server runs MD and optimisations only; a single point or Monte
+    // Carlo task (Calculation panel, docs/WP-compute-unification.md U5/U6) is refused by name.
+    {
+        const SimulationConfig::Mode mode = configFromJson(cfgJson).mode;
+        if (mode != SimulationConfig::Mode::MolecularDynamics && mode != SimulationConfig::Mode::GeometryOptimization) {
+            sendError(QStringLiteral("this server runs MD and optimisations only, not \"%1\"")
+                          .arg(cfgJson.value(QStringLiteral("mode")).toString()));
+            return;
+        }
+    }
 
     m_framesSent = m_framesDropped = 0;
     m_finishedMsg = QJsonObject();

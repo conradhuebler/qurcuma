@@ -14,18 +14,30 @@
 
 namespace {
 
-// SimulationConfig::Mode <-> compact string ("md" / "opt").
+// SimulationConfig::Mode <-> compact string: "md" / "opt", since Dec 2026 also "sp" (single
+// point) and "mc" (Monte Carlo). One key on purpose: a second "task" key next to "mode" would
+// let an older recipe's "mode" and a newer "task" disagree. A qurcuma from before Dec 2026
+// reads "sp"/"mc" as MD. Claude Generated 2026.
 QString modeToString(SimulationConfig::Mode mode)
 {
-    return mode == SimulationConfig::Mode::GeometryOptimization
-        ? QStringLiteral("opt") : QStringLiteral("md");
+    switch (mode) {
+    case SimulationConfig::Mode::GeometryOptimization: return QStringLiteral("opt");
+    case SimulationConfig::Mode::SinglePoint: return QStringLiteral("sp");
+    case SimulationConfig::Mode::MonteCarlo: return QStringLiteral("mc");
+    case SimulationConfig::Mode::MolecularDynamics: break;
+    }
+    return QStringLiteral("md");
 }
 
 SimulationConfig::Mode modeFromString(const QString& s)
 {
-    return s == QStringLiteral("opt")
-        ? SimulationConfig::Mode::GeometryOptimization
-        : SimulationConfig::Mode::MolecularDynamics;
+    if (s == QStringLiteral("opt"))
+        return SimulationConfig::Mode::GeometryOptimization;
+    if (s == QStringLiteral("sp"))
+        return SimulationConfig::Mode::SinglePoint;
+    if (s == QStringLiteral("mc"))
+        return SimulationConfig::Mode::MonteCarlo;
+    return SimulationConfig::Mode::MolecularDynamics;
 }
 
 // Filesystem-safe slug from a structure name (lowercase, [a-z0-9_] only).

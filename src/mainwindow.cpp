@@ -99,6 +99,7 @@
 #include "displaypanel.h"
 #include "docks/celldock.h"  // Claude Generated 2026 - cif unit cell + repeats
 #include "docks/orbitaldock.h"  // Claude Generated 2026 - orbitals / density of a wavefunction file
+#include "methodcatalog.h"  // Claude Generated 2026 - method labels and charge/spin warnings
 #include "wavefunction/wavefunction.h"  // Claude Generated 2026 - curcuma state file
 #include "wavefunctionworker.h"  // Claude Generated 2026 - off-thread isosurfaces
 #include "chargeworker.h"  // Claude Generated 2026 - EEQ / GFN2 charges
@@ -1624,7 +1625,7 @@ void MainWindow::createMenus()
     addDockToggle(m_projectDock,          tr("&Project"),            QKeySequence(Qt::CTRL | Qt::Key_B));
     addDockToggle(m_structureDock,        tr("S&tructure"));
     addDockToggle(m_appearanceDock,       tr("&Appearance"));
-    addDockToggle(m_simulationDock,       tr("&Simulation"));
+    addDockToggle(m_simulationDock,       tr("&Calculation"));
     addDockToggle(m_outputViewDock,       tr("&Output"));
     addDockToggle(m_nciDock,              tr("&Interactions"));
     addDockToggle(m_imageGalleryDock,     tr("I&mages"));
@@ -1779,14 +1780,14 @@ void MainWindow::createMenus()
     QAction *mdAction = simulationMenu->addAction(
         QIcon::fromTheme("media-playback-start"), tr("Start &MD"));
     mdAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M));
-    mdAction->setToolTip(tr("Start an interactive MD run with the parameters of the Simulation dock."));
+    mdAction->setToolTip(tr("Start an interactive MD run with the parameters of the Calculation panel."));
     connect(mdAction, &QAction::triggered, this,
         [startSimulation]() { startSimulation(SimulationConfig::Mode::MolecularDynamics); });
 
     QAction *optAction = simulationMenu->addAction(
         QIcon::fromTheme("system-run"), tr("Start &Optimization"));
     optAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_G));
-    optAction->setToolTip(tr("Start a geometry optimization with the parameters of the Simulation dock."));
+    optAction->setToolTip(tr("Start a geometry optimization with the parameters of the Calculation panel."));
     connect(optAction, &QAction::triggered, this,
         [startSimulation]() { startSimulation(SimulationConfig::Mode::GeometryOptimization); });
 
@@ -1811,9 +1812,9 @@ void MainWindow::createMenus()
     connect(m_moleculeView, &MoleculeViewer::vrSimulationCommand, this, [this, startSimulation](const QString& name) {
         if (!m_simulationControlWidget)
             return;
-        if (name == QLatin1String("simStartMD") && !m_simulationControlWidget->isRunning())
+        if (name == QLatin1String("simStartMD") && !m_simulationControlWidget->isBusy())
             startSimulation(SimulationConfig::Mode::MolecularDynamics);
-        else if (name == QLatin1String("simStartOpt") && !m_simulationControlWidget->isRunning())
+        else if (name == QLatin1String("simStartOpt") && !m_simulationControlWidget->isBusy())
             startSimulation(SimulationConfig::Mode::GeometryOptimization);
         else if (name == QLatin1String("simStop"))
             m_simulationControlWidget->onStopClicked();
@@ -1903,9 +1904,9 @@ void MainWindow::createMenus()
             m_simulationTabs->setCurrentWidget(page);
     };
     QAction *parametersAction = simulationMenu->addAction(QIcon::fromTheme("configure"), tr("&Parameters…"));
-    parametersAction->setToolTip(tr("Show the Simulation dock with the method, MD and optimization parameters."));
+    parametersAction->setToolTip(tr("Show the Calculation panel with the method, MD and optimization parameters."));
     connect(parametersAction, &QAction::triggered, this, [this, showSimulationTab]() {
-        showSimulationTab(m_simulationTabs ? m_simulationTabs->widget(0) : nullptr);  // the Simulation tab
+        showSimulationTab(m_simulationTabs ? m_simulationTabs->widget(0) : nullptr);  // the Calculation tab
     });
     QAction *snapshotsAction = simulationMenu->addAction(tr("S&napshots…"));
     snapshotsAction->setToolTip(tr("Show the Snapshots tab: take, restore and delete structure snapshots."));
@@ -1950,14 +1951,12 @@ void MainWindow::createMenus()
     connect(clearOutputAction, &QAction::triggered, this, &MainWindow::clearOutputView);
 
     // Claude Generated 2026 - Wavefunction phase 2: SCF for the shown structure, then orbitals and
-    // density in the Orbitals dock (method chosen there, GFN2 by default).
+    // density in the Orbitals dock. Since U3 it sets the Calculation panel to "Single point" with
+    // a GFN method and runs it (one start path, recalculateOrbitals).
     m_calcOrbitalsAction = toolsMenu->addAction(tr("Calculate &Orbitals and Density"));
-    m_calcOrbitalsAction->setToolTip(tr("Run a GFN2-xTB (or GFN1) SCF for the structure shown, in the "
-                                        "background, and show its orbitals and electron density."));
-    connect(m_calcOrbitalsAction, &QAction::triggered, this, [this]() {
-        startWavefunctionCalculation(m_orbitalDock ? m_orbitalDock->calculationMethod()
-                                                   : QStringLiteral("gfn2"));
-    });
+    m_calcOrbitalsAction->setToolTip(tr("Run a GFN2-xTB (or GFN1) single point with orbitals for the structure "
+                                        "shown, through the Calculation panel, and show orbitals and electron density."));
+    connect(m_calcOrbitalsAction, &QAction::triggered, this, &MainWindow::recalculateOrbitals);
 
     QAction *nmrAction = toolsMenu->addAction(tr("&NMR Spectra…"));
     nmrAction->setToolTip(tr("Open the NMR spectrum viewer."));
@@ -3300,14 +3299,14 @@ void MainWindow::populateRecipeMenu()
         return;
     m_recipeMenu->clear();
     qDeleteAll(m_recipeMenu->findChildren<QMenu*>(Qt::FindDirectChildrenOnly));
-    const bool idle = m_simulationControlWidget && !m_simulationControlWidget->isRunning();
+    const bool idle = m_simulationControlWidget && !m_simulationControlWidget->isBusy();
 
     auto addRecipe = [this, idle](const SimulationRecipe& recipe) {
         QAction* a = m_recipeMenu->addAction(recipe.name);
         a->setToolTip(recipe.description);
         a->setEnabled(idle);
         connect(a, &QAction::triggered, this, [this, recipe]() {
-            if (!m_simulationControlWidget || m_simulationControlWidget->isRunning())
+            if (!m_simulationControlWidget || m_simulationControlWidget->isBusy())
                 return;
             m_simulationControlWidget->applyConfig(
                 recipes::apply(m_simulationControlWidget->currentConfig(), recipe));
@@ -5127,9 +5126,9 @@ void MainWindow::createDockWidgets()
                     *error = tr("there is no simulation dock to set a container on");
                 return false;
             }
-            if (m_simulationControlWidget->isRunning()) {
+            if (m_simulationControlWidget->isBusy()) {
                 if (error)
-                    *error = tr("a simulation is running; the container is fixed at its start");
+                    *error = tr("a calculation is running; the container is fixed at its start");
                 return false;
             }
             SimulationConfig cfg = m_simulationControlWidget->currentConfig();
@@ -5175,9 +5174,9 @@ void MainWindow::createDockWidgets()
         editContext.clearContainerWall = [this](QString* error) {
             if (!m_simulationControlWidget)
                 return true;   // no dock, so no wall either
-            if (m_simulationControlWidget->isRunning()) {
+            if (m_simulationControlWidget->isBusy()) {
                 if (error)
-                    *error = tr("a simulation is running; the container is fixed at its start");
+                    *error = tr("a calculation is running; the container is fixed at its start");
                 return false;
             }
             SimulationConfig cfg = m_simulationControlWidget->currentConfig();
@@ -6625,8 +6624,8 @@ void MainWindow::setupWavefunction()
         m_moleculeView->setIsosurfaceStyle(m_orbitalDock->colorA(), m_orbitalDock->colorB(),
             m_orbitalDock->opacity());
         // Phase 2: calculation from the dock.
-        connect(m_orbitalDock, &OrbitalDock::calculateRequested, this, &MainWindow::startWavefunctionCalculation);
-        connect(m_orbitalDock, &OrbitalDock::cancelRequested, this, &MainWindow::cancelWavefunctionCalculation);
+        connect(m_orbitalDock, &OrbitalDock::recalculateRequested, this, &MainWindow::recalculateOrbitals);
+        connect(m_orbitalDock, &OrbitalDock::cancelRequested, this, &MainWindow::cancelSinglePoint);
         connect(m_orbitalDock, &OrbitalDock::saveRequested, this, &MainWindow::saveWavefunctionStateFile);
         auto showChargeSpin = [this]() {
             if (m_orbitalDock && m_simulationControlWidget) {
@@ -6648,6 +6647,19 @@ void MainWindow::setupWavefunction()
     }
     if (m_curcumaJob)
         connect(m_curcumaJob, &CurcumaJob::finished, this, &MainWindow::onWavefunctionJobFinished);
+    // Claude Generated 2026 (WP compute unification U1) - the panel's single point.
+    if (m_simulationControlWidget) {
+        connect(m_simulationControlWidget, &SimulationControlWidget::singlePointRequested, this,
+            &MainWindow::startSinglePoint);
+        connect(m_simulationControlWidget, &SimulationControlWidget::singlePointCancelRequested, this,
+            &MainWindow::cancelSinglePoint);
+        connect(m_simulationControlWidget, &SimulationControlWidget::showOrbitalsRequested, this, [this]() {
+            if (m_orbitalDock) {
+                m_orbitalDock->show();
+                m_orbitalDock->raise();
+            }
+        });
+    }
 
     // Charges: own thread as well; a GFN2 SCF must not stall the GUI or a running MD.
     qRegisterMetaType<ChargeWorker::Request>("ChargeWorker::Request");
@@ -6934,13 +6946,109 @@ void MainWindow::applyCharges(const QVector<float>& charges, int source, const Q
 }
 
 // ---------------------------------------------------------------------------
-// Claude Generated 2026 - Wavefunction phase 2: GFN2/GFN1 SCF for the shown structure, in process.
-// The job is CurcumaJob's "wavefunction" command (one calculation at a time, shared with the
-// assistant's jobs; curcuma output goes to the Output dock). curcuma writes its state file to an
-// absolute path in a per-session temporary directory, the job thread parses it, and the result is
-// attached to the shown structure only if that is still the structure the SCF was run for.
+// Claude Generated 2026 - Single point of the Calculation panel (WP compute unification U1/U3).
+// Plain: CurcumaJob "sp" (energy, charges, gap). With GFN1/GFN2: the wavefunction
+// job of phase 2 (GFN2/GFN1 SCF, curcuma writes its state file to an absolute path in a
+// per-session temporary directory, the job thread parses it, and the result is attached to the
+// shown structure only if that is still the structure the SCF was run for). One calculation at
+// a time, shared with the assistant's jobs; curcuma output goes to the Output dock.
 // ---------------------------------------------------------------------------
-void MainWindow::startWavefunctionCalculation(const QString& method)
+namespace {
+QString chargeText(int charge)
+{
+    return charge > 0 ? QStringLiteral("+%1").arg(charge) : QString::number(charge);
+}
+
+/// Same atoms at the same places (to 1e-4 Angstrom): is the single point still that of the shown structure?
+bool sameAtoms(const QVector<moldata::Atom>& a, const QVector<moldata::Atom>& b)
+{
+    if (a.size() != b.size())
+        return false;
+    for (int i = 0; i < a.size(); ++i)
+        if (a[i].element != b[i].element || (a[i].position - b[i].position).length() > 1e-4f)
+            return false;
+    return true;
+}
+}  // namespace
+
+void MainWindow::startSinglePoint(const SimulationConfig& cfg)
+{
+    if (!m_simulationControlWidget || !m_moleculeView)
+        return;
+    // A method that writes a wavefunction (GFN1/GFN2) always brings orbitals and density.
+    const methodcatalog::MethodInfo* info = methodcatalog::find(cfg.method);
+    if (info && info->orbitals) {
+        startWavefunctionCalculation(cfg);
+        return;
+    }
+    auto fail = [this](const QString& text) {
+        m_simulationControlWidget->setSinglePointResult(text, true);
+        statusBar()->showMessage(text, 6000);
+    };
+    if (!m_curcumaJob) {
+        fail(tr("The in-process calculation is not available."));
+        return;
+    }
+    if (!m_spJobId.isEmpty() || !m_wfnJobId.isEmpty()) {
+        fail(tr("A single point is already running."));
+        return;
+    }
+    const QVector<moldata::Atom> atoms = m_moleculeView->getCurrentFrameAtoms();
+    if (atoms.isEmpty()) {
+        fail(tr("No structure to calculate: open or build one first."));
+        return;
+    }
+    CurcumaJobRequest request;
+    request.command = QStringLiteral("sp");
+    request.atoms = atoms;
+    request.charge = cfg.charge;
+    request.spin = cfg.spin;
+    request.controller.insert(QStringLiteral("method"), cfg.method);
+    QString error;
+    int position = 0;
+    const QString id = m_curcumaJob->start(request, &error, &position);
+    if (id.isEmpty()) {
+        fail(tr("Could not start: %1").arg(error));
+        return;
+    }
+    m_spJobId = id;
+    m_spJobConfig = cfg;
+    m_spJobAtoms = atoms;
+    const methodcatalog::MethodInfo* m = methodcatalog::find(cfg.method);
+    const QString what = tr("%1 single point for %2 atoms (charge %3, unpaired electrons %4)")
+                             .arg(m ? m->label : cfg.method).arg(atoms.size()).arg(chargeText(cfg.charge)).arg(cfg.spin);
+    const QString text = position > 0 ? tr("%1 queued behind %2 other calculation(s) ...").arg(what).arg(position)
+                                      : tr("%1 running ... (log in the Output panel)").arg(what);
+    m_simulationControlWidget->setSinglePointBusy(true, text);
+    statusBar()->showMessage(text, 4000);
+}
+
+void MainWindow::recalculateOrbitals()
+{
+    if (!m_simulationControlWidget)
+        return;
+    if (m_simulationControlWidget->isBusy()) {
+        statusBar()->showMessage(tr("A calculation is running in the Calculation panel: stop it first."), 4000);
+        return;
+    }
+    // The method of the orbitals shown (Recalculate repeats it), else the panel's when it writes
+    // orbitals, else GFN2.
+    QString method = m_orbitalDock ? m_orbitalDock->calculationMethod() : QString();
+    if (method != QLatin1String("gfn1") && method != QLatin1String("gfn2")) {
+        const QString panel = m_simulationControlWidget->method();
+        method = (panel == QLatin1String("gfn1") || panel == QLatin1String("gfn2")) ? panel : QStringLiteral("gfn2");
+    }
+    m_simulationControlWidget->setTask(SimulationConfig::Mode::SinglePoint, method);
+    if (m_simulationDock) {
+        m_simulationDock->show();
+        m_simulationDock->raise();
+        if (m_simulationTabs)
+            m_simulationTabs->setCurrentIndex(0);  // the Calculation tab
+    }
+    m_simulationControlWidget->onStartClicked();
+}
+
+void MainWindow::startWavefunctionCalculation(const SimulationConfig& cfg)
 {
     if (!m_moleculeView)
         return;
@@ -6951,14 +7059,16 @@ void MainWindow::startWavefunctionCalculation(const QString& method)
     auto fail = [this](const QString& text) {
         if (m_orbitalDock)
             m_orbitalDock->setCalculationStatus(text, true);
+        if (m_simulationControlWidget)
+            m_simulationControlWidget->setSinglePointResult(text, true);
         statusBar()->showMessage(text, 6000);
     };
     if (!m_curcumaJob) {
         fail(tr("The in-process calculation is not available."));
         return;
     }
-    if (!m_wfnJobId.isEmpty()) {
-        statusBar()->showMessage(tr("An orbital calculation is already running."), 3000);
+    if (!m_wfnJobId.isEmpty() || !m_spJobId.isEmpty()) {
+        statusBar()->showMessage(tr("A single point is already running."), 3000);
         return;
     }
     const QVector<moldata::Atom> atoms = m_moleculeView->getCurrentFrameAtoms();
@@ -6970,6 +7080,11 @@ void MainWindow::startWavefunctionCalculation(const QString& method)
     // structure that is no longer shown and be dropped.
     if (m_simulationControlWidget && m_simulationControlWidget->isRunning()) {
         fail(tr("A simulation is running: stop it first, the atoms move while the SCF runs."));
+        return;
+    }
+    const QString methodKey = cfg.method.toLower();
+    if (methodKey != QLatin1String("gfn1") && methodKey != QLatin1String("gfn2")) {
+        fail(tr("Orbitals need GFN1-xTB or GFN2-xTB, not %1.").arg(cfg.method));
         return;
     }
     if (!m_wfnSessionDir) {
@@ -6986,22 +7101,15 @@ void MainWindow::startWavefunctionCalculation(const QString& method)
     name.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]+")), QStringLiteral("_"));
     if (name.isEmpty())
         name = QStringLiteral("structure");
-    const QString methodKey = method.toLower() == QLatin1String("gfn1") ? QStringLiteral("gfn1") : QStringLiteral("gfn2");
     // CBOR: about half the size of JSON and faster to parse; Save State File converts on request.
     const QString path = m_wfnSessionDir->filePath(
         QStringLiteral("%1-%2-%3.cbor").arg(++m_wfnRunCounter).arg(name, methodKey));
 
-    int charge = 0, spin = 0;
-    if (m_simulationControlWidget) {
-        const SimulationConfig cfg = m_simulationControlWidget->currentConfig();
-        charge = cfg.charge;
-        spin = cfg.spin;
-    }
     CurcumaJobRequest request;
     request.command = QStringLiteral("wavefunction");
     request.atoms = atoms;
-    request.charge = charge;
-    request.spin = spin;
+    request.charge = cfg.charge;
+    request.spin = cfg.spin;
     request.controller.insert(QStringLiteral("method"), methodKey);
     request.controller.insert(QStringLiteral("wf_save"), path);
     QString error;
@@ -7016,41 +7124,96 @@ void MainWindow::startWavefunctionCalculation(const QString& method)
     m_wfnJobStructureName = QFileInfo(m_currentMoleculeFilePath).fileName();
     if (m_calcOrbitalsAction)
         m_calcOrbitalsAction->setEnabled(false);
-    const QString what = tr("%1 SCF for %2 atoms (charge %3, unpaired electrons %4)")
-                             .arg(methodKey.toUpper()).arg(atoms.size()).arg(charge).arg(spin);
+    const QString what = tr("%1 SCF with orbitals for %2 atoms (charge %3, unpaired electrons %4)")
+                             .arg(methodKey.toUpper()).arg(atoms.size()).arg(chargeText(cfg.charge)).arg(cfg.spin);
     const QString text = position > 0
         ? tr("%1 queued behind %2 other calculation(s) ...").arg(what).arg(position)
         : tr("%1 running ... (log in the Output panel)").arg(what);
     if (m_orbitalDock) {
-        m_orbitalDock->setChargeSpin(charge, spin);
+        m_orbitalDock->setChargeSpin(cfg.charge, cfg.spin);
         m_orbitalDock->setCalculationRunning(true);
         m_orbitalDock->setCalculationStatus(text);
     }
+    if (m_simulationControlWidget)
+        m_simulationControlWidget->setSinglePointBusy(true, text);
     statusBar()->showMessage(text, 4000);
 }
 
-void MainWindow::cancelWavefunctionCalculation()
+void MainWindow::cancelSinglePoint()
 {
-    if (m_wfnJobId.isEmpty() || !m_curcumaJob)
+    if (!m_curcumaJob)
+        return;
+    const bool orbitals = !m_wfnJobId.isEmpty();
+    const QString id = orbitals ? m_wfnJobId : m_spJobId;
+    if (id.isEmpty())
         return;
     // Its result is no longer wanted: forget the id first, so a late finish is ignored.
-    const QString id = m_wfnJobId;
     m_wfnJobId.clear();
+    m_spJobId.clear();
     const bool running = m_curcumaJob->runningJobId() == id;
     m_curcumaJob->cancel(id);
     if (m_calcOrbitalsAction)
         m_calcOrbitalsAction->setEnabled(true);
-    if (m_orbitalDock) {
+    const QString text = running
+        ? tr("Cancelled. curcuma's calculation cannot be interrupted in process, so it runs to its end "
+             "in the background and its result is dropped; a new calculation waits for it.")
+        : tr("Cancelled before it started.");
+    if (m_orbitalDock && orbitals) {
         m_orbitalDock->setCalculationRunning(false);
-        m_orbitalDock->setCalculationStatus(running
-                ? tr("Cancelled. curcuma's SCF cannot be interrupted in process, so it runs to its end "
-                     "in the background and its result is dropped; a new calculation waits for it.")
-                : tr("Cancelled before it started."));
+        m_orbitalDock->setCalculationStatus(text);
+    }
+    if (m_simulationControlWidget) {
+        m_simulationControlWidget->setSinglePointBusy(false);
+        m_simulationControlWidget->setSinglePointResult(text, false);
     }
 }
 
 void MainWindow::onWavefunctionJobFinished(const CurcumaJobResult& result)
 {
+    // The panel's plain single point (Claude Generated 2026, U1).
+    if (!m_spJobId.isEmpty() && result.jobId == m_spJobId) {
+        m_spJobId.clear();
+        if (m_simulationControlWidget)
+            m_simulationControlWidget->setSinglePointBusy(false);
+        const methodcatalog::MethodInfo* m = methodcatalog::find(m_spJobConfig.method);
+        const QString label = m ? m->label : m_spJobConfig.method;
+        if (!result.ok) {
+            const QString text = tr("%1 single point failed: %2").arg(label, result.error);
+            if (m_simulationControlWidget)
+                m_simulationControlWidget->setSinglePointResult(text, true);
+            statusBar()->showMessage(text, 8000);
+            LogHub::instance().append(QStringLiteral("curcuma"), LogLevel::Warning, text);
+            return;
+        }
+        const QJsonObject r = result.results;
+        QStringList lines;
+        lines << tr("E = %1 Eh (%2, charge %3, unpaired electrons %4), %5 s")
+                     .arg(r.value(QStringLiteral("energy")).toDouble(), 0, 'f', 8)
+                     .arg(label, chargeText(r.value(QStringLiteral("charge")).toInt()))
+                     .arg(r.value(QStringLiteral("spin")).toInt())
+                     .arg(result.elapsedMs / 1000.0, 0, 'f', 2);
+        if (r.contains(QStringLiteral("homo_lumo_gap_ev")))
+            lines << tr("HOMO-LUMO gap %1 eV").arg(r.value(QStringLiteral("homo_lumo_gap_ev")).toDouble(), 0, 'f', 3);
+        const QJsonArray q = r.value(QStringLiteral("charges")).toArray();
+        bool anyCharge = false;
+        double lo = 0.0, hi = 0.0, sum = 0.0;
+        for (int i = 0; i < q.size(); ++i) {
+            const double v = q[i].toDouble();
+            anyCharge = anyCharge || v != 0.0;
+            lo = i == 0 ? v : std::min(lo, v);
+            hi = i == 0 ? v : std::max(hi, v);
+            sum += v;
+        }
+        if (anyCharge)
+            lines << tr("Atomic charges %1 to %2 e (sum %3)").arg(lo, 0, 'f', 3).arg(hi, 0, 'f', 3).arg(sum, 0, 'f', 3);
+        if (m_moleculeView && !sameAtoms(m_spJobAtoms, m_moleculeView->getCurrentFrameAtoms()))
+            lines << tr("The structure changed while it ran; the values belong to the structure at the start.");
+        if (m_simulationControlWidget)
+            m_simulationControlWidget->setSinglePointResult(lines.join(QLatin1Char('\n')), false);
+        statusBar()->showMessage(tr("Single point: %1").arg(lines.first()), 6000);
+        return;
+    }
+
     if (m_wfnJobId.isEmpty() || result.jobId != m_wfnJobId)
         return;  // the assistant's job, or one that was cancelled
     m_wfnJobId.clear();
@@ -7058,9 +7221,13 @@ void MainWindow::onWavefunctionJobFinished(const CurcumaJobResult& result)
         m_calcOrbitalsAction->setEnabled(true);
     if (m_orbitalDock)
         m_orbitalDock->setCalculationRunning(false);
+    if (m_simulationControlWidget)
+        m_simulationControlWidget->setSinglePointBusy(false);
     auto fail = [this](const QString& text) {
         if (m_orbitalDock)
             m_orbitalDock->setCalculationStatus(text, true);
+        if (m_simulationControlWidget)
+            m_simulationControlWidget->setSinglePointResult(text, true);
         statusBar()->showMessage(text, 8000);
         LogHub::instance().append(QStringLiteral("curcuma"), LogLevel::Warning, text);
     };
@@ -7076,7 +7243,7 @@ void MainWindow::onWavefunctionJobFinished(const CurcumaJobResult& result)
     }
     if (!atomsMatchWavefunction(wf.get(), m_moleculeView->getCurrentFrameAtoms(), nullptr)) {
         fail(tr("The structure changed while the SCF ran (edit, other frame or file); the result "
-                "was dropped. Press Calculate again for the structure shown now."));
+                "was dropped. Run it again for the structure shown now."));
         return;
     }
     const QString origin = m_wfnJobStructureName.isEmpty() ? tr("the shown structure") : m_wfnJobStructureName;
@@ -7088,10 +7255,17 @@ void MainWindow::onWavefunctionJobFinished(const CurcumaJobResult& result)
                        .arg(result.elapsedMs / 1000.0, 0, 'f', 2)
                        .arg(r.value(QStringLiteral("scf_ms")).toDouble(), 0, 'f', 0)
                        .arg(r.value(QStringLiteral("read_ms")).toDouble(), 0, 'f', 0);
+    const int homo = wf->homoIndex();
+    QString gap;
+    if (homo >= 0 && homo + 1 < int(wf->energies.size()))
+        gap = tr("HOMO-LUMO gap %1 eV").arg((wf->energies[size_t(homo + 1)] - wf->energies[size_t(homo)]) * 27.211386245988, 0, 'f', 3);
     if (!wf->hasOrbitals())
         text += tr("\nNo orbitals in the result (spin-polarised SCF?): only the charges can be used.");
     if (m_orbitalDock)
         m_orbitalDock->setCalculationStatus(text);
+    if (m_simulationControlWidget)
+        m_simulationControlWidget->setSinglePointResult(gap.isEmpty() ? text : text + QLatin1Char('\n') + gap,
+                                                        false, wf->hasOrbitals());
     statusBar()->showMessage(tr("%1 orbitals ready: %2").arg(wf->method.toUpper(), text.section('\n', 0, 0)), 6000);
 }
 

@@ -45,7 +45,10 @@ struct TempRegion {
 };
 
 struct SimulationConfig {
-    enum class Mode { MolecularDynamics, GeometryOptimization };
+    /// The task of the Calculation panel (docs/WP-compute-unification.md). MD and optimisation run
+    /// in SimulationWorker / RemoteBackend; a single point runs as a CurcumaJob (MainWindow);
+    /// Monte Carlo is not wired yet (shown disabled). Values are persisted as int: append only.
+    enum class Mode { MolecularDynamics, GeometryOptimization, SinglePoint, MonteCarlo };
 
     Mode mode = Mode::MolecularDynamics;
     QString method = "gfnff";     // Energy method: gfnff / uff / gfn2 / gfn1

@@ -15,10 +15,12 @@
 #include <QSettings>
 #endif
 
+#include "methodcatalog.h"
 #include "widgets/collapsiblesection.h"
 #include "widgets/temperatureslider.h"
 
 #include <src/core/energy_calculators/gpu_plugin.h>
+#include <src/core/energy_calculators/method_factory.h>
 
 #include <QComboBox>
 #include <QFileDialog>
@@ -30,6 +32,7 @@
 #include <QToolButton>
 #include <QMessageBox>
 #include <QScrollArea>
+#include <QStandardItemModel>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
@@ -39,6 +42,15 @@
 SimulationControlWidget::SimulationControlWidget(QWidget* parent)
     : QWidget(parent)
 {
+    // Claude Generated 2026 (WP compute unification U2) - which catalogue methods this build of
+    // curcuma can create; asked once (the ORCA rows look for an executable in the PATH).
+    for (const methodcatalog::MethodInfo& m : methodcatalog::table()) {
+        try {
+            if (MethodFactory::isMethodAvailable(m.key.toStdString()))
+                m_compiledMethods.insert(m.key);
+        } catch (...) {
+        }
+    }
     setupUI();
 }
 
@@ -389,12 +401,53 @@ QGroupBox* SimulationControlWidget::createMethodGroup()
     auto* methodForm = new QFormLayout(methodGroup);
     m_methodForm = methodForm;
 
+    // Claude Generated 2026 (WP compute unification U2) - filled per task by rebuildMethodCombo():
+    // every method this curcuma has compiled in that suits the task (methodcatalog.h).
     m_methodCombo = new QComboBox(this);
-    m_methodCombo->addItem("GFN-FF", "gfnff");
-    m_methodCombo->addItem("UFF", "uff");
-    m_methodCombo->addItem("GFN2", "gfn2");
-    m_methodCombo->addItem("GFN1", "gfn1");
+    m_methodCombo->setToolTip(tr("Energy method. Only methods this build of curcuma provides and that "
+                                 "suit the task are listed: MD and optimisation need forces, orbitals "
+                                 "need GFN1/GFN2."));
     methodForm->addRow(tr("Method:"), m_methodCombo);
+
+    // Claude Generated 2026 (WP compute unification U0) - the solver sits directly under the
+    // method (it was below Compute on and the server rows, easy to miss). Values from
+    // methodcatalog::solvers(): RFO is kept out (signal 11 in curcuma 443df79f), "auto" says
+    // that curcuma takes L-BFGS++ for it.
+    m_optimizerCombo = new QComboBox(this);
+    for (const methodcatalog::SolverInfo& solver : methodcatalog::solvers())
+        if (solver.offered)
+            m_optimizerCombo->addItem(solver.label, solver.key);
+    m_optimizerCombo->setToolTip(tr("Optimisation algorithm (geometry optimisation only). "
+                                    "Auto is L-BFGS++ in this curcuma. RFO is not offered: it crashes curcuma."));
+    methodForm->addRow(tr("Solver:"), m_optimizerCombo);
+    // Claude Generated 2026 - The optimizer's iteration limit. It shares cfg.steps with
+    // the MD step count; buildConfig reads the field of the current mode.
+    m_maxIterSpin = new QSpinBox(this);
+    m_maxIterSpin->setRange(1, 10000000);
+    m_maxIterSpin->setValue(10000);
+    m_maxIterSpin->setToolTip(tr("Maximum number of optimizer iterations per run "
+                                 "(curcuma max_iterations)."));
+    methodForm->addRow(tr("Max iterations:"), m_maxIterSpin);
+
+    // Claude Generated 2026 - curcuma primary parameters, used by MD and optimization.
+    m_chargeSpin = new QSpinBox(this);
+    m_chargeSpin->setRange(-20, 20);
+    m_chargeSpin->setToolTip(tr("Total charge of the system (curcuma charge)."));
+    methodForm->addRow(tr("Charge:"), m_chargeSpin);
+
+    m_spinSpin = new QSpinBox(this);
+    m_spinSpin->setRange(0, 20);
+    m_spinSpin->setToolTip(tr("Number of unpaired electrons (curcuma spin): 0 = singlet, "
+                              "1 = doublet, 2 = triplet."));
+    methodForm->addRow(tr("Unpaired electrons:"), m_spinSpin);
+
+
+    // Claude Generated 2026 (U2) - one line when the method ignores what is set above.
+    m_chargeSpinWarning = new QLabel(this);
+    m_chargeSpinWarning->setWordWrap(true);
+    m_chargeSpinWarning->setStyleSheet(QStringLiteral("color: #c05000;"));
+    methodForm->addRow(m_chargeSpinWarning);
+    m_methodForm->setRowVisible(m_chargeSpinWarning, false);
 
 #ifdef QURCUMA_REMOTE
     // Claude Generated 2026 (WP remote compute R2) - where the run happens. A computer is one
@@ -502,37 +555,6 @@ QGroupBox* SimulationControlWidget::createMethodGroup()
             m_serverCommandEdit->text().trimmed());
     });
 #endif
-
-    m_optimizerCombo = new QComboBox(this);
-    m_optimizerCombo->addItem(tr("Auto"), "auto");
-    m_optimizerCombo->addItem(tr("LBFGS++"), "lbfgspp");
-    m_optimizerCombo->addItem(tr("Native L-BFGS"), "native_lbfgs");
-    m_optimizerCombo->addItem(tr("DIIS"), "native_diis");
-    m_optimizerCombo->addItem(tr("RFO"), "native_rfo");
-    m_optimizerCombo->addItem(tr("ANCOpt"), "ancopt");
-    m_optimizerCombo->setToolTip(tr("Optimization algorithm (geometry optimization only)"));
-    methodForm->addRow(tr("Optimizer:"), m_optimizerCombo);
-
-    // Claude Generated 2026 - The optimizer's iteration limit. It shares cfg.steps with
-    // the MD step count; buildConfig reads the field of the current mode.
-    m_maxIterSpin = new QSpinBox(this);
-    m_maxIterSpin->setRange(1, 10000000);
-    m_maxIterSpin->setValue(10000);
-    m_maxIterSpin->setToolTip(tr("Maximum number of optimizer iterations per run "
-                                 "(curcuma max_iterations)."));
-    methodForm->addRow(tr("Max iterations:"), m_maxIterSpin);
-
-    // Claude Generated 2026 - curcuma primary parameters, used by MD and optimization.
-    m_chargeSpin = new QSpinBox(this);
-    m_chargeSpin->setRange(-20, 20);
-    m_chargeSpin->setToolTip(tr("Total charge of the system (curcuma charge)."));
-    methodForm->addRow(tr("Charge:"), m_chargeSpin);
-
-    m_spinSpin = new QSpinBox(this);
-    m_spinSpin->setRange(0, 20);
-    m_spinSpin->setToolTip(tr("Number of unpaired electrons (curcuma spin): 0 = singlet, "
-                              "1 = doublet, 2 = triplet."));
-    methodForm->addRow(tr("Unpaired electrons:"), m_spinSpin);
 
     return methodGroup;
 }
@@ -948,11 +970,25 @@ void SimulationControlWidget::setupUI()
 
     // ---- Simulationssteuerung ----
     auto* simForm = new QFormLayout;
+    // Claude Generated 2026 (WP compute unification U1) - one Task combo for every calculation
+    // of the panel. Monte Carlo is listed but disabled until curcuma's Casino has a step API.
     m_modeCombo = new QComboBox(this);
-    m_modeCombo->addItem(tr("Molecular Dynamics"),
+    m_modeCombo->addItem(tr("Molecular dynamics"),
         static_cast<int>(SimulationConfig::Mode::MolecularDynamics));
-    m_modeCombo->addItem(tr("Geometry Optimization"),
+    m_modeCombo->addItem(tr("Geometry optimisation"),
         static_cast<int>(SimulationConfig::Mode::GeometryOptimization));
+    m_modeCombo->addItem(tr("Single point"),
+        static_cast<int>(SimulationConfig::Mode::SinglePoint));
+    m_modeCombo->addItem(tr("Monte Carlo (not available yet)"),
+        static_cast<int>(SimulationConfig::Mode::MonteCarlo));
+    if (auto* model = qobject_cast<QStandardItemModel*>(m_modeCombo->model())) {
+        QStandardItem* mc = model->item(m_modeCombo->count() - 1);
+        mc->setEnabled(false);
+        mc->setToolTip(tr("curcuma's Monte Carlo (casino) runs as a batch without a step callback; "
+                          "qurcuma will offer it once it can be shown live."));
+    }
+    m_modeCombo->setToolTip(tr("What to calculate: molecular dynamics, a geometry optimisation, or a "
+                               "single point (energy, charges and optionally orbitals) of the shown structure."));
     // Claude Generated 2026 - Recipe ▾ next to the mode: named protocols (recipe.h); the
     // menu is MainWindow's (setRecipeMenu), shared with Simulation ▸ Recipe.
     m_recipeButton = new QToolButton(this);
@@ -965,7 +1001,7 @@ void SimulationControlWidget::setupUI()
     modeRow->setContentsMargins(0, 0, 0, 0);
     modeRow->addWidget(m_modeCombo, 1);
     modeRow->addWidget(m_recipeButton);
-    simForm->addRow(tr("Mode:"), modeRow);
+    simForm->addRow(tr("Task:"), modeRow);
     innerLayout->addLayout(simForm);
 
     // ---- Compact icon button bar + state pill (Claude Generated 2026) ----
@@ -1039,6 +1075,11 @@ void SimulationControlWidget::setupUI()
     // iteration emit cadence AND the Step button's re-arm rate (clickable only
     // every 1/fpsLimit seconds so "max XXX FPS" is honoured on click-driven
     // single-step optimisation).
+    // Claude Generated 2026 - Speed and stride live in one container so a single point hides both.
+    m_runOptions = new QWidget(this);
+    auto* runOptionsLayout = new QVBoxLayout(m_runOptions);
+    runOptionsLayout->setContentsMargins(0, 0, 0, 0);
+    runOptionsLayout->setSpacing(6);
     auto* speedForm = new QFormLayout;
     m_fpsLimitSpin = new QSpinBox(this);
     m_fpsLimitSpin->setRange(1, 240);
@@ -1047,7 +1088,7 @@ void SimulationControlWidget::setupUI()
     m_fpsLimitSpin->setToolTip(tr("Maximum steps/iterations emitted per second "
                                   "(throttles the auto-run cadence and the Step button rate)"));
     speedForm->addRow(tr("Speed:"), m_fpsLimitSpin);
-    innerLayout->addLayout(speedForm);
+    runOptionsLayout->addLayout(speedForm);
 
     // Claude Generated 2026 - Auto-snapshot stride: 0 = off, N > 0 = every N steps.
     // Lives in the Simulation tab (not the Snapshots tab) because it controls
@@ -1061,7 +1102,8 @@ void SimulationControlWidget::setupUI()
     m_strideSpin->setToolTip(tr("Automatically take a snapshot every N simulation steps/iterations. 0 = off."));
     strideRow->addWidget(m_strideSpin);
     strideRow->addStretch();
-    innerLayout->addLayout(strideRow);
+    runOptionsLayout->addLayout(strideRow);
+    innerLayout->addWidget(m_runOptions);
 
     // ---- Per-frame status (separate from state pill) ----
     m_statusLabel = new QLabel(tr("Ready"), this);
@@ -1096,6 +1138,7 @@ void SimulationControlWidget::setupUI()
 
     // ---- Basic parameters (curcuma tier "primary") ----
     innerLayout->addWidget(createMethodGroup());
+    innerLayout->addWidget(createSinglePointGroup());
     innerLayout->addWidget(createMdGroup());
 
     // ---- Reactive GFN-FF: parameters + event log (MD, GFN-FF, Topology = Reactive) ----
@@ -1110,7 +1153,8 @@ void SimulationControlWidget::setupUI()
     innerLayout->addWidget(createWallSection());         // curcuma wall_*
 
     // ---- Interactive grab, then everything else (collapsed) ----
-    innerLayout->addWidget(createGrabSection());
+    m_grabSection = createGrabSection();
+    innerLayout->addWidget(m_grabSection);
     innerLayout->addWidget(createAdvancedSection());
 
     innerLayout->addStretch();
@@ -1270,9 +1314,171 @@ void SimulationControlWidget::setupConnections()
     connect(m_topologyModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
         &SimulationControlWidget::updateReactEventsVisibility);
 
+    // Claude Generated 2026 (WP compute unification U1/U2) - charge/spin warning
+    // and the note on where a single point runs.
+    connect(m_methodCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+        &SimulationControlWidget::updateChargeSpinWarning);
+    connect(m_chargeSpin, QOverload<int>::of(&QSpinBox::valueChanged), this,
+        &SimulationControlWidget::updateChargeSpinWarning);
+    connect(m_spinSpin, QOverload<int>::of(&QSpinBox::valueChanged), this,
+        &SimulationControlWidget::updateChargeSpinWarning);
+#ifdef QURCUMA_REMOTE
+    if (m_computeCombo)
+        connect(m_computeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            &SimulationControlWidget::updateSinglePointNote);
+#endif
+
     updateThermostatRows();
     updateMethodRows();
     onModeChanged(0);
+}
+
+// Claude Generated 2026 (WP compute unification U1) - task "Single point": where it runs, and the result of the last one.
+QGroupBox* SimulationControlWidget::createSinglePointGroup()
+{
+    m_spGroup = new QGroupBox(tr("Single point"), this);
+    auto* column = new QVBoxLayout(m_spGroup);
+    m_spNoteLabel = new QLabel(m_spGroup);
+    m_spNoteLabel->setWordWrap(true);
+    m_spNoteLabel->setStyleSheet(QStringLiteral("color: gray; font-size: 11px;"));
+    column->addWidget(m_spNoteLabel);
+    m_spResultLabel = new QLabel(m_spGroup);
+    m_spResultLabel->setWordWrap(true);
+    m_spResultLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_spResultLabel->hide();
+    column->addWidget(m_spResultLabel);
+    m_spShowOrbitalsButton = new QPushButton(tr("Show in Orbitals panel"), m_spGroup);
+    m_spShowOrbitalsButton->setFlat(true);
+    m_spShowOrbitalsButton->hide();
+    connect(m_spShowOrbitalsButton, &QPushButton::clicked, this, &SimulationControlWidget::showOrbitalsRequested);
+    column->addWidget(m_spShowOrbitalsButton, 0, Qt::AlignLeft);
+    m_spGroup->setVisible(false);
+    return m_spGroup;
+}
+
+SimulationConfig::Mode SimulationControlWidget::currentTask() const
+{
+    return m_modeCombo ? static_cast<SimulationConfig::Mode>(m_modeCombo->currentData().toInt())
+                       : SimulationConfig::Mode::MolecularDynamics;
+}
+
+bool SimulationControlWidget::rebuildMethodCombo(const QString& wanted)
+{
+    if (!m_methodCombo)
+        return false;
+    const QString before = m_methodCombo->currentData().toString();
+    const QString want = wanted.isEmpty() ? before : wanted;
+    const SimulationConfig::Mode task = currentTask();
+    const QStringList keys = methodcatalog::offered(task,
+        [this](const QString& key) { return m_compiledMethods.contains(key); });
+
+    const QSignalBlocker block(m_methodCombo);
+    m_methodCombo->clear();
+    for (const QString& key : keys) {
+        const methodcatalog::MethodInfo* m = methodcatalog::find(key);
+        m_methodCombo->addItem(m->label, key);
+        QStringList tip;
+        tip << (m->gradient ? tr("forces: MD and optimisation") : tr("no forces: single point only"));
+        if (m->orbitals)
+            tip << tr("orbitals and density");
+        tip << (m->charge == methodcatalog::Honoured::Yes ? tr("uses charge and unpaired electrons")
+                                                          : tr("charge/unpaired electrons: see the warning"));
+        if (!m->note.isEmpty())
+            tip << m->note;
+        m_methodCombo->setItemData(m_methodCombo->count() - 1, tip.join(QStringLiteral("\n")), Qt::ToolTipRole);
+    }
+    int index = m_methodCombo->findData(want);
+    if (index < 0) {
+        index = m_methodCombo->findData(methodcatalog::fallbackMethod());
+        if (index < 0)
+            index = 0;
+        if (!want.isEmpty() && m_statusLabel && index < m_methodCombo->count()) {
+            const methodcatalog::MethodInfo* w = methodcatalog::find(want);
+            m_statusLabel->setText(tr("%1 is not available for this task (or not in this build); using %2.")
+                                       .arg(w ? w->label : want, m_methodCombo->itemText(index)));
+        }
+    }
+    m_methodCombo->setCurrentIndex(index);
+    return m_methodCombo->currentData().toString() != before;
+}
+
+void SimulationControlWidget::updateChargeSpinWarning()
+{
+    if (!m_chargeSpinWarning || !m_methodForm)
+        return;
+    const QString text = methodcatalog::chargeSpinWarning(
+        m_methodCombo->currentData().toString(), m_chargeSpin->value(), m_spinSpin->value());
+    m_chargeSpinWarning->setText(text.isEmpty() ? QString() : QStringLiteral("⚠ ") + text);
+    m_methodForm->setRowVisible(m_chargeSpinWarning, !text.isEmpty());
+}
+
+void SimulationControlWidget::updateSinglePointNote()
+{
+    if (!m_spNoteLabel)
+        return;
+    QString note = tr("Runs on this computer, in the background; the structure is not changed. "
+                      "GFN1-xTB and GFN2-xTB also show orbitals and electron density. "
+                      "Stop drops the result (curcuma's SCF cannot be interrupted).");
+#ifdef QURCUMA_REMOTE
+    if (m_computeCombo && !m_computeCombo->currentData().toString().isEmpty())
+        note = tr("Single points always run on this computer for now, not on %1.")
+                   .arg(m_computeCombo->currentText()) + QLatin1Char(' ') + note;
+#endif
+    m_spNoteLabel->setText(note);
+}
+
+void SimulationControlWidget::setTask(SimulationConfig::Mode task, const QString& method)
+{
+    if (isBusy())
+        return;
+    SimulationConfig cfg = buildConfig();
+    cfg.mode = task;
+    if (!method.isEmpty())
+        cfg.method = method;
+    applyConfig(cfg);
+}
+
+void SimulationControlWidget::setSinglePointBusy(bool busy, const QString& statusText)
+{
+    m_spBusy = busy;
+    m_startBtn->setEnabled(!busy && !m_backend);
+    m_stopBtn->setEnabled(busy || m_backend);
+    m_pauseBtn->setEnabled(false);
+    m_stepBtn->setEnabled(false);
+    if (m_recipeButton)
+        m_recipeButton->setEnabled(!busy);
+    for (QWidget* w : std::initializer_list<QWidget*>{ m_modeCombo, m_methodCombo, m_chargeSpin, m_spinSpin })
+        if (w)
+            w->setEnabled(!busy);
+#ifdef QURCUMA_REMOTE
+    if (m_computeCombo)
+        m_computeCombo->setEnabled(!busy);
+#endif
+    if (busy) {
+        setState(tr("● Calculating"), "#27ae60");
+        if (m_spResultLabel)
+            m_spResultLabel->hide();
+        if (m_spShowOrbitalsButton)
+            m_spShowOrbitalsButton->hide();
+    }
+    if (!statusText.isEmpty())
+        m_statusLabel->setText(statusText);
+    if (!busy && m_stepBtn)
+        onModeChanged(m_modeCombo->currentIndex());  // Step/Pause per task again
+    publishLiveState();
+}
+
+void SimulationControlWidget::setSinglePointResult(const QString& text, bool error, bool canShowOrbitals)
+{
+    setState(error ? tr("● Failed") : tr("● Finished"), error ? "#c0392b" : "#7f8c8d");
+    if (m_spResultLabel) {
+        m_spResultLabel->setText(text);
+        m_spResultLabel->setStyleSheet(error ? QStringLiteral("color: #c03030;") : QString());
+        m_spResultLabel->setVisible(!text.isEmpty());
+    }
+    if (m_spShowOrbitalsButton)
+        m_spShowOrbitalsButton->setVisible(canShowOrbitals && !error);
+    m_statusLabel->setText(error ? tr("Single point failed.") : tr("Single point finished."));
 }
 
 // Claude Generated 2026 - Only the fields the chosen thermostat reads are shown:
@@ -1290,9 +1496,12 @@ void SimulationControlWidget::updateThermostatRows()
 
 void SimulationControlWidget::updateMethodRows()
 {
+    const SimulationConfig::Mode task = currentTask();
+    const bool dynamic = task == SimulationConfig::Mode::MolecularDynamics
+        || task == SimulationConfig::Mode::GeometryOptimization;
     if (m_advancedForm && m_topologyModeCombo)
         m_advancedForm->setRowVisible(m_topologyModeCombo,
-                                      m_methodCombo->currentData().toString() == "gfnff");
+                                      dynamic && m_methodCombo->currentData().toString() == "gfnff");
 }
 
 SimulationConfig SimulationControlWidget::buildConfig() const
@@ -1305,8 +1514,10 @@ SimulationConfig SimulationControlWidget::buildConfig() const
     cfg.optimizer = m_optimizerCombo->currentData().toString();
     cfg.temperature = m_tempSlider->value();
     cfg.timestep = m_timestepSpin->value();
-    cfg.steps = (cfg.mode == SimulationConfig::Mode::MolecularDynamics)
-        ? m_stepsSpin->value() : m_maxIterSpin->value();
+    // The optimisation reads its iteration limit, every other task the MD step count (which a
+    // single point ignores; kept so a lesson's value survives the round trip).
+    cfg.steps = (cfg.mode == SimulationConfig::Mode::GeometryOptimization)
+        ? m_maxIterSpin->value() : m_stepsSpin->value();
     cfg.fpsLimit = m_fpsLimitSpin->value();
     cfg.hmass = m_hmassSpin->value();
     // Thermostat (Claude Generated 2026)
@@ -1446,17 +1657,25 @@ void SimulationControlWidget::applyConfig(const SimulationConfig& cfg)
     for (QWidget* w : guarded)
         if (w) w->blockSignals(true);
 
+    // Claude Generated 2026 (U1/U2) - task first: it decides which methods the combo offers.
+    // Monte Carlo is disabled in the combo, so a stored "mc" is shown as it is but cannot start.
     selectData(m_modeCombo, static_cast<int>(cfg.mode));
-    selectData(m_methodCombo, cfg.method);
+    rebuildMethodCombo(cfg.method);
     m_chargeSpin->setValue(cfg.charge);
     m_spinSpin->setValue(cfg.spin);
-    selectData(m_optimizerCombo, cfg.optimizer);
+    if (m_optimizerCombo->findData(cfg.optimizer) >= 0)
+        selectData(m_optimizerCombo, cfg.optimizer);
+    else {
+        // e.g. "native_rfo" from an older lesson: not offered any more (crashes curcuma).
+        selectData(m_optimizerCombo, QStringLiteral("auto"));
+        m_statusLabel->setText(tr("Solver \"%1\" is not offered; using L-BFGS++ (auto).").arg(cfg.optimizer));
+    }
     if (m_tempSlider) m_tempSlider->setValue(cfg.temperature);
     m_timestepSpin->setValue(cfg.timestep);
-    if (cfg.mode == SimulationConfig::Mode::MolecularDynamics)
-        m_stepsSpin->setValue(cfg.steps);
-    else
+    if (cfg.mode == SimulationConfig::Mode::GeometryOptimization)
         m_maxIterSpin->setValue(cfg.steps);
+    else
+        m_stepsSpin->setValue(cfg.steps);
     m_fpsLimitSpin->setValue(cfg.fpsLimit);
     m_hmassSpin->setValue(cfg.hmass);
     selectData(m_thermostatCombo, cfg.thermostat);
@@ -1545,10 +1764,13 @@ void SimulationControlWidget::applyConfig(const SimulationConfig& cfg)
     m_tempRampSection->setSwitchedOn(cfg.tempRamp);
     m_tempRegionSection->setSwitchedOn(!cfg.tempRegions.isEmpty());
     updateReactEventsVisibility();  // after the switches: reactive mode locks RATTLE off
+    updateChargeSpinWarning();
 
     m_mdExtraParams = cfg.mdExtraParams;
-    m_config = cfg;
-    emit configChanged(cfg);
+    // What the panel shows now: a method or solver that was replaced above is not reported back.
+    m_config = buildConfig();
+    m_config.optSingleShot = cfg.optSingleShot;
+    emit configChanged(m_config);
 }
 
 void SimulationControlWidget::setMdExtraParams(const QJsonObject& params)
@@ -1617,6 +1839,26 @@ void SimulationControlWidget::startWithConfig(const SimulationConfig& cfg)
         m_statusLabel->setText(tr("No molecule loaded."));
         return;
     }
+    // Claude Generated 2026 (WP compute unification U1) - one start for every task: MD and
+    // optimisation go to a SimulationBackend (here or on another computer), a single point to
+    // MainWindow's CurcumaJob (always on this computer until U5), Monte Carlo nowhere yet.
+    if (cfg.mode == SimulationConfig::Mode::SinglePoint) {
+        if (isBusy()) {
+            m_statusLabel->setText(tr("A calculation is already running — stop it first."));
+            return;
+        }
+        m_config = cfg;
+        emit singlePointRequested(cfg);
+        return;
+    }
+    if (cfg.mode == SimulationConfig::Mode::MonteCarlo) {
+        m_statusLabel->setText(tr("Monte Carlo is not available yet."));
+        return;
+    }
+    if (m_spBusy) {
+        m_statusLabel->setText(tr("A single point is still running — wait for it or stop it."));
+        return;
+    }
 
     // Tear down any prior backend
     teardownBackend();
@@ -1664,6 +1906,10 @@ void SimulationControlWidget::startWithConfig(const SimulationConfig& cfg)
 // The Speed knob throttles the click rate so "max XXX FPS" is honoured.
 void SimulationControlWidget::onStepClicked()
 {
+    const SimulationConfig::Mode task = currentTask();
+    if (m_spBusy || (task != SimulationConfig::Mode::MolecularDynamics
+                     && task != SimulationConfig::Mode::GeometryOptimization))
+        return;  // one step exists for MD and optimisation only
     if (m_atoms.isEmpty()) {
         m_statusLabel->setText(tr("No molecule loaded."));
         return;
@@ -1888,7 +2134,14 @@ void SimulationControlWidget::requestExternalPotentials(const QJsonArray& potent
     emit externalPotentialsRequested(potentials);
 }
 
-QStringList SimulationControlWidget::methodValues() const { return comboValues(m_methodCombo); }
+// Claude Generated 2026 (U2) - not the combo, which follows the task: the assistant's
+// run_simulation (MD/optimisation) gets every compiled-in method with forces; applyConfig falls
+// back to GFN-FF (with a note) when MD gets one that needs an external program per step.
+QStringList SimulationControlWidget::methodValues() const
+{
+    return methodcatalog::offered(SimulationConfig::Mode::GeometryOptimization,
+        [this](const QString& key) { return m_compiledMethods.contains(key); });
+}
 QStringList SimulationControlWidget::optimizerValues() const { return comboValues(m_optimizerCombo); }
 QStringList SimulationControlWidget::thermostatValues() const { return comboValues(m_thermostatCombo); }
 QStringList SimulationControlWidget::gpuValues() const { return comboValues(m_gpuCombo); }
@@ -1907,8 +2160,8 @@ bool SimulationControlWidget::startRun(const SimulationConfig& cfg, QString* err
             *error = message;
         return false;
     };
-    if (isRunning())
-        return fail(tr("a simulation is already running -- stop it first"));
+    if (isBusy())
+        return fail(tr("a calculation is already running -- stop it first"));
     if (m_atoms.isEmpty())
         return fail(tr("no structure is loaded"));
 
@@ -1923,7 +2176,7 @@ bool SimulationControlWidget::startRun(const SimulationConfig& cfg, QString* err
     // mouse. Claude Generated 2026.
     effective.optSingleShot = cfg.optSingleShot;
     startWithConfig(effective);
-    if (!isRunning())
+    if (!isBusy())
         return fail(tr("the run did not start; see the Output dock"));
     if (error)
         error->clear();
@@ -1937,12 +2190,12 @@ void SimulationControlWidget::publishLiveState()
     // whole window between the start command and the first frame -- during which a
     // caller was told nothing was going on and gave up on the run it had just
     // asked for. Claude Generated 2026.
-    m_liveState.running = m_running;
+    m_liveState.running = m_running || m_spBusy;
     m_liveState.paused = m_paused;
-    m_liveState.mode = m_liveState.running
-        ? (m_config.mode == SimulationConfig::Mode::MolecularDynamics
-                ? QStringLiteral("md") : QStringLiteral("opt"))
-        : QString();
+    m_liveState.mode = !m_liveState.running ? QString()
+        : m_config.mode == SimulationConfig::Mode::MolecularDynamics ? QStringLiteral("md")
+        : m_config.mode == SimulationConfig::Mode::SinglePoint       ? QStringLiteral("sp")
+                                                                     : QStringLiteral("opt");
     m_liveState.method = m_config.method;
     m_liveState.totalSteps = m_config.steps;
     m_liveState.targetTemperature = m_tempSlider ? m_tempSlider->value() : m_config.temperature;
@@ -1962,6 +2215,8 @@ void SimulationControlWidget::onStopClicked()
 {
     if (m_backend)
         m_backend->requestStop();
+    else if (m_spBusy)
+        emit singlePointCancelRequested();  // drops the result; the SCF runs to its end
 }
 
 void SimulationControlWidget::onFrameReady(SimulationFramePtr frame)
@@ -2179,8 +2434,11 @@ void SimulationControlWidget::setResetEnabled(bool enabled)
 
 void SimulationControlWidget::onModeChanged(int /*index*/)
 {
-    bool isMD = (m_modeCombo->currentData().toInt()
-        == static_cast<int>(SimulationConfig::Mode::MolecularDynamics));
+    const SimulationConfig::Mode task = currentTask();
+    const bool isMD = task == SimulationConfig::Mode::MolecularDynamics;
+    const bool isOpt = task == SimulationConfig::Mode::GeometryOptimization;
+    const bool isSP = task == SimulationConfig::Mode::SinglePoint;
+    const bool dynamic = isMD || isOpt;  // runs in a SimulationBackend, frame by frame
 
     // Show/hide mode-specific groups, sections and rows (all MD features are curcuma
     // SimpleMD parameters; the optimizer rows belong to curcumaopt).
@@ -2190,14 +2448,43 @@ void SimulationControlWidget::onModeChanged(int /*index*/)
     m_wallSection->setVisible(isMD);
     m_tempRampSection->setVisible(isMD);
     m_tempRegionSection->setVisible(isMD);
-    m_methodForm->setRowVisible(m_optimizerCombo, !isMD);
-    m_methodForm->setRowVisible(m_maxIterSpin, !isMD);
+    m_methodForm->setRowVisible(m_optimizerCombo, isOpt);
+    m_methodForm->setRowVisible(m_maxIterSpin, isOpt);
     m_advancedForm->setRowVisible(m_hmassSpin, isMD);
-    m_advancedForm->setRowVisible(m_convergenceSpin, !isMD);
-    m_advancedForm->setRowVisible(m_energyConvergenceSpin, !isMD);
-    m_advancedForm->setRowVisible(m_freezeCombo, !isMD);
-    m_advancedForm->setRowVisible(m_freezeEdit, !isMD);
-    m_advancedForm->setRowVisible(m_optKeepParamsCheck, !isMD);
+    m_advancedForm->setRowVisible(m_convergenceSpin, isOpt);
+    m_advancedForm->setRowVisible(m_energyConvergenceSpin, isOpt);
+    m_advancedForm->setRowVisible(m_freezeCombo, isOpt);
+    m_advancedForm->setRowVisible(m_freezeEdit, isOpt);
+    m_advancedForm->setRowVisible(m_optKeepParamsCheck, isOpt);
+    // Claude Generated 2026 (U1) - a single point has no frames: no speed, stride, grab, GPU
+    // (the in-process job runs on the CPU), trajectory or timing rows.
+    m_advancedForm->setRowVisible(m_gpuCombo, dynamic);
+    m_advancedForm->setRowVisible(m_writeTrjCheck, dynamic);
+    m_advancedForm->setRowVisible(m_perfCheck, dynamic);
+    if (m_runOptions)
+        m_runOptions->setVisible(dynamic);
+    if (m_grabSection)
+        m_grabSection->setVisible(dynamic);
+    if (m_spGroup)
+        m_spGroup->setVisible(isSP);
+#ifdef QURCUMA_REMOTE
+    // Server settings only matter where the task can run remotely (not yet a single point).
+    if (m_serverCommandEdit)
+        m_methodForm->setRowVisible(m_serverCommandEdit, dynamic);
+    if (m_serverTrajectoryCheck)
+        m_methodForm->setRowVisible(m_serverTrajectoryCheck, dynamic);
+#endif
+    updateSinglePointNote();
+    if (!m_running && !m_spBusy) {
+        m_stepBtn->setEnabled(dynamic);
+        m_startBtn->setEnabled(task != SimulationConfig::Mode::MonteCarlo);
+    }
+    m_pauseBtn->setToolTip(dynamic ? tr("Pause / resume auto-run") : tr("A single point cannot be paused."));
+    m_stepBtn->setToolTip(dynamic ? tr("Step once (one MD step / one Opt iteration)")
+                                  : tr("Only MD and optimisation have single steps."));
+    if (rebuildMethodCombo())
+        updateChargeSpinWarning();
+    updateMethodRows();
     updateReactEventsVisibility();        // reactive groups are MD + gfnff + react only
 
     // Speed is visible in both modes (single-step optimisation uses it as a
@@ -2253,8 +2540,12 @@ void SimulationControlWidget::setRunning(bool running)
     m_startBtn->setEnabled(!running);
     m_pauseBtn->setEnabled(running);
     m_stopBtn->setEnabled(running);
-    // Step is the inverse: enabled when idle so the user can iterate manually.
-    m_stepBtn->setEnabled(!running);
+    // Step is the inverse: enabled when idle so the user can iterate manually (MD/Opt only).
+    {
+        const SimulationConfig::Mode task = currentTask();
+        m_stepBtn->setEnabled(!running && (task == SimulationConfig::Mode::MolecularDynamics
+                                           || task == SimulationConfig::Mode::GeometryOptimization));
+    }
     m_saveBtn->setEnabled(!m_running && m_structureModifiedState);
     // Reset stays enabled while running so the user can abort and revert at any
     // time. Its own availability is controlled by setResetEnabled().

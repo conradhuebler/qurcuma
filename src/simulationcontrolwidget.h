@@ -19,6 +19,7 @@
 #include <QThread>
 #include <QToolButton>
 #include <QJsonArray>
+#include <QSet>
 #include <QWidget>
 #include <functional>
 
@@ -47,7 +48,7 @@ public:
     struct LiveState {
         bool running = false;
         bool paused = false;
-        QString mode;               ///< "md" | "opt", empty when idle
+        QString mode;               ///< "md" | "opt" | "sp", empty when idle
         QString method;
         int step = 0;
         int totalSteps = 0;
@@ -67,8 +68,21 @@ public:
     explicit SimulationControlWidget(QWidget* parent = nullptr);
     ~SimulationControlWidget() override;
 
-    /// Is a worker thread up? Claude Generated 2026.
+    /// Is a worker thread up (MD or optimisation)? Claude Generated 2026.
     bool isRunning() const;
+    /// A worker thread is up or a single point of this panel is computing; nothing else may start.
+    /// Claude Generated 2026 (docs/WP-compute-unification.md U1).
+    bool isBusy() const { return m_backend != nullptr || m_spBusy; }
+
+    /// Single point of the panel (task SP), driven by MainWindow, which owns the CurcumaJob:
+    /// busy locks the panel like a run and turns Stop into "drop the result" (curcuma's SCF
+    /// cannot be stopped in process); the result is one block of text under the task.
+    /// @p canShowOrbitals offers "Show in Orbitals panel". Claude Generated 2026.
+    void setSinglePointBusy(bool busy, const QString& statusText = QString());
+    void setSinglePointResult(const QString& text, bool error, bool canShowOrbitals = false);
+    /// Select task and method, as the Orbitals dock's Recalculate does; @p method
+    /// is selected when the task offers it. Claude Generated 2026.
+    void setTask(SimulationConfig::Mode task, const QString& method = QString());
     /// Latest live state; step and energies are those of the last frame.
     LiveState liveState() const { return m_liveState; }
 
@@ -134,7 +148,7 @@ public:
     void setRecipeMenu(QMenu* menu);
     /** @brief Thermostat target (K) of the temperature slider; setTemperature clamps to its range
      *  and acts like a slider drag (live during a run). Claude Generated 2026 (headset panel). */
-    /** @brief Method key of the Method combo ("gfnff", "uff", "gfn2", "gfn1"); setMethod selects it. Claude Generated 2026. */
+    /** @brief Method key of the Method combo (methodcatalog.h); setMethod selects it if the task offers it. Claude Generated 2026. */
     QString method() const;
     void setMethod(const QString& key);
     double temperature() const;
@@ -144,7 +158,7 @@ public:
     double temperatureMinimum() const;
     double temperatureMaximum() const;
     void setTemperatureRange(double minimum, double maximum);
-    /** @brief Mode of the active (or last) run. Claude Generated 2026 (headset panel). */
+    /** @brief Task of the active (or last) run. Claude Generated 2026 (headset panel). */
     SimulationConfig::Mode runMode() const { return m_config.mode; }
 
     /** @brief Refill "Compute on" from the saved computers after they were changed elsewhere
@@ -189,6 +203,13 @@ signals:
     /** @brief Diagnostic text of the remote connection (ssh messages, errors); MainWindow
      *  puts it into the Output panel. */
     void remoteLog(const QString& text);
+    /** @brief ▶ with task "Single point": MainWindow runs @p cfg as a CurcumaJob (method, charge,
+     *  spin) and reports back through setSinglePointBusy/Result. Claude Generated 2026. */
+    void singlePointRequested(SimulationConfig cfg);
+    /** @brief ■ during a single point: drop its result. Claude Generated 2026. */
+    void singlePointCancelRequested();
+    /** @brief "Show in Orbitals panel" in the single-point result. Claude Generated 2026. */
+    void showOrbitalsRequested();
     /** @brief "Show results in Remote" was clicked after a remote run: MainWindow opens the
      *  Remote segment of the Project dock on @p remotePath of @p computerName (SFTP builds only).
      *  Claude Generated 2026 */
@@ -270,6 +291,16 @@ private:
     // "primary") sit in the Method and MD groups; every optional feature is a
     // CollapsibleSection with a switch in its header; the rest is in "Advanced".
     QGroupBox* createMethodGroup();
+    QGroupBox* createSinglePointGroup();   // Claude Generated 2026 - task SP: note and result
+    /// Refill the Method combo for the task (methodcatalog::offered), keeping @p wanted (or the
+    /// current method) when offered, else GFN-FF or the first entry with a note in the status
+    /// line. Signals of the combo are blocked; returns true when the method changed.
+    bool rebuildMethodCombo(const QString& wanted = QString());
+    /// The charge/spin line under the method: shown when the method ignores what is set.
+    void updateChargeSpinWarning();
+    /// Where a single point runs (always here until WP U5) and the note when a host is chosen.
+    void updateSinglePointNote();
+    SimulationConfig::Mode currentTask() const;
     QGroupBox* createReactEventsGroup();   // Claude Generated 2026 - reactive GFN-FF event log
     QGroupBox* createReactiveGroup();      // Claude Generated 2026 - reactive GFN-FF parameters
     /// Show/hide everything that only applies to a reactive GFN-FF MD run, and
@@ -306,7 +337,18 @@ private:
     QComboBox* m_methodCombo = nullptr;
     QSpinBox* m_chargeSpin = nullptr;   // curcuma "charge" (Claude Generated 2026)
     QSpinBox* m_spinSpin = nullptr;     // curcuma "spin": unpaired electrons
-    QComboBox* m_optimizerCombo = nullptr;  // Claude Generated 2026 - opt algorithm picker
+    QComboBox* m_optimizerCombo = nullptr;  // Claude Generated 2026 - opt algorithm picker ("Solver")
+    QLabel* m_chargeSpinWarning = nullptr;  // Claude Generated 2026 - method ignores charge/spin
+    QSet<QString> m_compiledMethods;        // MethodFactory::isMethodAvailable, asked once
+
+    // --- Single point (task SP), Claude Generated 2026 ---
+    QGroupBox* m_spGroup = nullptr;
+    QLabel* m_spNoteLabel = nullptr;
+    QLabel* m_spResultLabel = nullptr;
+    class QPushButton* m_spShowOrbitalsButton = nullptr;
+    bool m_spBusy = false;
+    QWidget* m_runOptions = nullptr;        // Speed + snapshot stride (MD/Opt only)
+    CollapsibleSection* m_grabSection = nullptr;
 
     // --- Common (visible in both modes) ---
     QSpinBox* m_fpsLimitSpin = nullptr;  // Speed: max emits per second

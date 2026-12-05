@@ -20,6 +20,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QThread>
 #include <QUuid>
@@ -153,10 +154,20 @@ private:
         controller["method"] = method.toStdString();
         controller["verbosity"] = 2;
 
-        const curcuma::Molecule molecule = toMolecule(m_request.atoms);
+        // Claude Generated 2026 - charge and unpaired electrons travel on the molecule, as for the
+        // wavefunction job; a "charge"/"spin" key of the controller (the assistant's schema)
+        // wins over the request fields (the Calculation panel). Before Dec 2026 both were ignored.
+        const int charge = global.value(QStringLiteral("charge")).toInt(m_request.charge);
+        const int spin = global.value(QStringLiteral("spin")).toInt(m_request.spin);
+        curcuma::Molecule molecule = toMolecule(m_request.atoms);
+        molecule.setCharge(charge);
+        molecule.setSpin(spin);
+        QElapsedTimer phase;
+        phase.start();
         EnergyCalculator calculator(method.toStdString(), controller);
         calculator.setMolecule(molecule.getMolInfo());
         const double energy = calculator.CalculateEnergy(false);
+        const qint64 energyMs = phase.elapsed();
 
         // An energy calculator that failed still returns a number; asking it
         // outright is the difference between a result and a plausible-looking zero.
@@ -171,6 +182,31 @@ private:
         data.insert(QStringLiteral("unit"), QStringLiteral("Eh"));
         data.insert(QStringLiteral("method"), method);
         data.insert(QStringLiteral("atom_count"), m_request.atoms.size());
+        data.insert(QStringLiteral("charge"), charge);
+        data.insert(QStringLiteral("spin"), spin);
+        data.insert(QStringLiteral("energy_ms"), double(energyMs));
+        // Claude Generated 2026 - what the method has beyond the energy, for the Calculation
+        // panel's result block: atomic charges (EEQ for GFN-FF, Mulliken for xTB; force fields
+        // without charges give none or zeros) and the HOMO-LUMO gap of a QM method.
+        const Vector q = calculator.Charges();
+        if (q.size() == m_request.atoms.size()) {
+            QJsonArray charges;
+            for (int i = 0; i < q.size(); ++i)
+                charges.append(q(i));
+            data.insert(QStringLiteral("charges"), charges);
+        }
+        const Vector e = calculator.Energies();
+        const Vector occ = calculator.OrbitalOccuptations();
+        if (e.size() > 1 && occ.size() == e.size()) {
+            int homo = -1;
+            for (int i = 0; i < occ.size(); ++i)
+                if (occ(i) > 1e-3)
+                    homo = i;
+            if (homo >= 0 && homo + 1 < e.size()) {
+                constexpr double kEvPerHartree = 27.211386245988;  // CODATA 2018
+                data.insert(QStringLiteral("homo_lumo_gap_ev"), (e(homo + 1) - e(homo)) * kEvPerHartree);
+            }
+        }
         result.results = data;
         result.ok = true;
     }

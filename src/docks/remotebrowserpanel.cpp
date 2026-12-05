@@ -657,7 +657,7 @@ void RemoteBrowserPanel::showLocation(const QString& computerName, const QString
     const int index = m_sourceCombo->findData(sourceId);
     if (computerName.isEmpty() || remotePath.isEmpty() || index < 0) {
         setStatus(tr("Cannot show %1: the computer \"%2\" is not in the computer list any more. Add it again "
-                     "with \"Add computer\" in the Simulation panel to browse its files.").arg(remotePath, computerName), true);
+                     "with \"Add computer\" in the Calculation panel to browse its files.").arg(remotePath, computerName), true);
         return;
     }
     {

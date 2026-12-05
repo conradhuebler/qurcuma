@@ -621,6 +621,13 @@ void SimulationWorker::stepOnce()
         emit finished();
         return;
     }
+    case SimulationConfig::Mode::SinglePoint:
+    case SimulationConfig::Mode::MonteCarlo:
+        // Claude Generated 2026 - not this worker's tasks: a single point runs as a CurcumaJob,
+        // Monte Carlo is not wired (docs/WP-compute-unification.md). The panel never sends them.
+        emit errorOccurred(tr("This task does not run in the simulation worker."));
+        emit finished();
+        return;
     }
 }
 
@@ -705,6 +712,12 @@ void SimulationWorker::run()
         emit finished(m_stopRequested.loadRelaxed()
                 ? tr("stopped by the user")
                 : tr("optimization ended (converged or iteration limit reached)"));
+        break;
+    case SimulationConfig::Mode::SinglePoint:
+    case SimulationConfig::Mode::MonteCarlo:
+        // Claude Generated 2026 - see stepOnce(): not a task of this worker.
+        emit errorOccurred(tr("This task does not run in the simulation worker."));
+        emit finished();
         break;
     }
 }

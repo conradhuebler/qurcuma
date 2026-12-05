@@ -4,6 +4,7 @@
 // Claude Generated 2026 - see calculationrunner.h.
 
 #include "calculationrunner.h"
+#include "methodcatalog.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -30,11 +31,9 @@ CalculationRunner::CalculationRunner(QObject* parent)
     , m_process(new QProcess(this))
 {
     // Command-line completer suggestions per program.
-    m_programCommands["curcuma"] = QStringList{
-        "--align", "--rmsd", "--cluster", "--compare", "--convert", "--distance",
-        "--docking", "--energy", "--geometry", "--md", "--md-analysis",
-        "--reactive", "--traj-rmsd", "--opt",
-    };
+    // Claude Generated 2026 (WP compute unification U0) - curcuma's real verbs (the keys of its
+    // CAPABILITY_REGISTRY); the old list had align, cluster, energy, ... which curcuma does not know.
+    m_programCommands["curcuma"] = methodcatalog::curcumaVerbs();
     m_programCommands["xtb"] = QStringList{
         "--opt", "--md", "--hess", "--ohess", "--bhess", "--grad", "--ograd",
         "--scc", "--vip", "--vipea", "--sp", "--gfn0", "--gfn1", "--gfn2",

@@ -56,12 +56,12 @@ SimulationParametersWidget::SimulationParametersWidget(QWidget* parent)
 
     auto* intro = new QLabel(tr("All parameters of curcuma's MD module (simplemd). Values that "
                                 "differ from curcuma's default are sent with the run. Grey rows "
-                                "are set in the Simulation tab or fixed by qurcuma for the "
+                                "are set in the Calculation tab or fixed by qurcuma for the "
                                 "interactive run and are read-only here."), this);
     intro->setWordWrap(true);
     layout->addWidget(intro);
 
-    m_modeNote = new QLabel(tr("The Simulation tab is in optimization mode: these parameters "
+    m_modeNote = new QLabel(tr("The Calculation tab is not set to molecular dynamics: these parameters "
                                "only apply to MD runs."), this);
     m_modeNote->setWordWrap(true);
     m_modeNote->setStyleSheet(QStringLiteral("color: #c47f00;"));
@@ -82,7 +82,7 @@ SimulationParametersWidget::SimulationParametersWidget(QWidget* parent)
     filterRow->addWidget(m_tierCombo);
     m_changedOnly = new QCheckBox(tr("Changed only"), this);
     m_changedOnly->setToolTip(tr("Only parameters whose value differs from curcuma's default, "
-                                 "whether set here or in the Simulation tab."));
+                                 "whether set here or in the Calculation tab."));
     filterRow->addWidget(m_changedOnly);
     auto* resetButton = new QPushButton(tr("Reset"), this);
     resetButton->setToolTip(tr("Set every editable parameter back to curcuma's default."));
@@ -175,7 +175,7 @@ void SimulationParametersWidget::build()
         if (!row.relevantWhen.isEmpty())
             tip << tr("Only used when %1.").arg(row.relevantWhen);
         if (row.hand)
-            tip << tr("Set in the Simulation tab or fixed by qurcuma for the interactive run.");
+            tip << tr("Set in the Calculation tab or fixed by qurcuma for the interactive run.");
         row.item->setToolTip(0, tip.join(QStringLiteral("\n")));
 
         const int index = m_rows.size();

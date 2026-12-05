@@ -2,6 +2,20 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - Ein Rechen-Panel: Aufgabe, Methode, Löser (WP compute unification U0-U3)
+
+- **Reiter "Simulation" heißt "Calculation"** (Dock-Titel und erster Reiter; objectName `SimulationDock` bleibt), Combo "Task" statt "Mode": Molekulardynamik, Geometrieoptimierung, Single Point, Monte Carlo (sichtbar, gesperrt). `docs/WP-compute-unification.md`
+- **Single Point aus dem Panel**: ▶ startet `CurcumaJob` "sp" (Energie, Atomladungen) oder bei GFN1/GFN2 immer den Wellenfunktions-Job (Orbitale und Dichte); ■ verwirft das Ergebnis, ⏸/⏭ gesperrt; Ergebnisblock unter der Aufgabe mit "Show in Orbitals panel". Läuft immer lokal (Remote: U5).
+- **Methodenliste je Aufgabe** (`src/methodcatalog.h` × curcumas `MethodFactory::isMethodAvailable`): MD/Opt bieten GFN-FF, UFF, GFN2, GFN1, UFF-D3, QMDFF, PM3, AM1, MNDO, PM6; Single Point zusätzlich EHT; Orbitale nur GFN2/GFN1. Eine nicht passende Methode fällt mit Hinweis auf GFN-FF zurück.
+- **Warnung bei Ladung/ungepaarten Elektronen**, wenn die Methode sie ignoriert (NDDO, EHT, UFF) oder vielleicht ignoriert (GFN-FF).
+- **Löser direkt unter der Methode**, "Auto" heißt "L-BFGS++ (auto)", RFO wird nicht angeboten (Signal 11 in curcuma); ein gespeichertes `native_rfo` wird mit Hinweis zu auto.
+- **Dock Orbitals ist ein Betrachter**: Methodenwahl und Calculate entfernt; "Recalculate (GFN2)" und Tools > Calculate Orbitals and Density stellen das Panel auf Single Point + Orbitale und starten es.
+- **`CurcumaJob` "sp" nutzt Ladung und Spin** (vorher ignoriert; Test: GFN2 H3O+ -5.219157 neutral, -5.083447 Eh mit +1) und liefert Atomladungen.
+- **Lektionen/Rezepte**: JSON-Schlüssel `mode` kennt zusätzlich "sp"/"mc", neu `orbitals`; alte Dateien lesen sich wie vorher, ein Rezept setzt die Aufgabe und behält die Methode. Test `test_recipes` (jetzt in ctest).
+- **Remote-Protokoll Version 2**: Frames tragen `externalWork`; der Server lehnt einen Start mit Single Point/Monte Carlo ab. Tests `test_remote_protocol` (jetzt in ctest), `test_remote_loopback`.
+- **Vervollständigung der Calculation-Werkzeugleiste** nennt curcumas echte Verben (`-sp`, `-opt`, `-hessian`, `-confsearch`, ...) statt erfundener (`--energy`, `--align`, ...).
+- **Geprüft**: Release ohne Warnungen in qurcuma-Quellen, ctest 17/17, Remote-Tests, GUI headless (kwin_wayland, Koffein: Aufgaben, Methodenlisten, Warnungen, SP, SP mit Orbitalen, Recalculate, Stopp, MD/Opt). Nicht geprüft: Aussehen durch den Operator, alte Lektionsdatei in der GUI, ORCA/TBLite-Zeilen, Remote über echtes ssh, VR.
+
 ## Dezember 2026 - Orbitale direkt in qurcuma rechnen (Wellenfunktion Phase 2)
 
 - **"Calculate" im Dock Orbitals und Tools > Calculate Orbitals and Density** (auch Befehlspalette): GFN2 (Standard) oder GFN1 für die gezeigte Struktur, Ladung und ungepaarte Elektronen aus dem Simulation-Panel; das Dock ist auch ohne geladene Wellenfunktion erreichbar. `docs/WP-wavefunction.md`

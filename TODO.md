@@ -14,6 +14,10 @@ Open code tasks only, at most 3 lines each. Feature wishes: `docs/ROADMAP.md`. P
 - Periodic container (`wallPotential` pbc) is a stopgap: no minimum image in the non-bonded terms, occupied target is reflected elastically. Curcuma side: `external/curcuma/docs/WP-PERIODIC-NONBONDED.md`.
 - Lessons: result/target fields reserved in the schema, not implemented; no barostat, "pressure" is wall volume only.
 
+## Calculation panel (docs/WP-compute-unification.md)
+- U4 (host method list, curcuma version in `welcome`), U5 (remote single point/orbitals), U6 (Monte Carlo, needs a curcuma step API), U7 (Hessian) open; the method list ignores the remote host's build.
+- curcuma (not here): RFO optimiser segfaults; NDDO/EHT ignore charge and spin, GFN-FF gave the neutral energy for water +1; `wf_save` with a method without wavefunction writes nothing silently; `opt.optimizer` has no `enum=`.
+
 ## LLM assistant
 - Remembered models are stored under `llm/models/<profile>` (was `llm/model/<profile>`); the model is chosen once again after the update.
 

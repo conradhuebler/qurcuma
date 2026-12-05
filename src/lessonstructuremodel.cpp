@@ -38,8 +38,10 @@ QVariant LessonStructureModel::data(const QModelIndex& index, int role) const
     }
     if (role == Qt::ToolTipRole) {
         // Compact summary of the stored simulation conditions.
-        const QString mode = (s->sim.mode == SimulationConfig::Mode::GeometryOptimization)
-            ? QStringLiteral("Opt") : QStringLiteral("MD");
+        const QString mode = s->sim.mode == SimulationConfig::Mode::GeometryOptimization ? QStringLiteral("Opt")
+            : s->sim.mode == SimulationConfig::Mode::SinglePoint ? QStringLiteral("SP")
+            : s->sim.mode == SimulationConfig::Mode::MonteCarlo  ? QStringLiteral("MC")
+                                                                 : QStringLiteral("MD");
         QStringList parts;
         parts << s->sim.method.toUpper() << mode;
         if (s->sim.mode == SimulationConfig::Mode::MolecularDynamics)

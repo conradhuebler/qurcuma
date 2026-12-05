@@ -574,14 +574,23 @@ private:
 
     // Claude Generated 2026 - Phase 2: GFN2/GFN1 SCF for the shown structure through m_curcumaJob
     // ("wavefunction" command), state file into a per-session temporary directory.
-    void startWavefunctionCalculation(const QString& method);
-    void cancelWavefunctionCalculation();
+    // Claude Generated 2026 (WP compute unification U1/U3) - the Calculation panel's task "Single
+    // point" is started here: with GFN1/GFN2 as the wavefunction job, else as an
+    // "sp" job. The Orbitals dock's Recalculate and Tools > Calculate Orbitals set the panel to
+    // that task and press its Run (recalculateOrbitals), so there is one start path.
+    void startSinglePoint(const SimulationConfig& cfg);
+    void cancelSinglePoint();
+    void recalculateOrbitals();
+    void startWavefunctionCalculation(const SimulationConfig& cfg);
     void onWavefunctionJobFinished(const CurcumaJobResult& result);
     /// Save the state file behind the shown wavefunction to a path the user picks (JSON or CBOR).
     void saveWavefunctionStateFile();
     QString m_wfnJobId;                 // the calculation on its way (empty: none)
     QString m_wfnJobMethod;
     QString m_wfnJobStructureName;      // what the structure was called when it started
+    QString m_spJobId;                  // the panel's plain single point (empty: none)
+    SimulationConfig m_spJobConfig;     // method, charge, spin it was started with
+    QVector<moldata::Atom> m_spJobAtoms;  // the structure it was started for
     std::unique_ptr<QTemporaryDir> m_wfnSessionDir;  // created on first use, removed on exit
     int m_wfnRunCounter = 0;
     QAction* m_calcOrbitalsAction = nullptr;
