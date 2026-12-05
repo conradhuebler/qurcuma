@@ -14,6 +14,7 @@
 #include "pdbparser.h"
 #include "vtfparser.h"
 #include "xyzparser.h"
+#include "wavefunction/wavefunction.h"
 
 #include <QFile>
 #include <QMatrix3x3>
@@ -58,7 +59,9 @@ bool MoleculeFileLoader::isSupported(const QString& path)
 {
     static const QStringList suffixes = { QStringLiteral("xyz"), QStringLiteral("vtf"),
         QStringLiteral("pdb"), QStringLiteral("mol2"), QStringLiteral("cif") };
-    return suffixes.contains(QFileInfo(path).suffix().toLower());
+    // Claude Generated 2026 - .json/.cbor only when it is a curcuma wavefunction state file
+    // (a lesson or a parameter file is not a structure).
+    return suffixes.contains(QFileInfo(path).suffix().toLower()) || wfn::isStateFile(path);
 }
 
 MoleculeFileLoader::Result MoleculeFileLoader::load(const QString& path)
@@ -238,6 +241,28 @@ MoleculeFileLoader::Result MoleculeFileLoader::load(const QString& path, const C
                 for (const Eigen::Matrix3d& u : displacements)
                     r.ellipsoids.append(ellipsoidFrom(u));
             }
+        }
+    } else if ((suffix == "json" || suffix == "cbor") && wfn::isStateFile(path)) {
+        // Claude Generated 2026 - curcuma wavefunction state file (-wf_save): its geometry is the
+        // structure; the parsed file travels along for the orbital dock and the SQM charges.
+        r.supported = true;
+        auto wf = std::make_shared<wfn::Wavefunction>();
+        QString error;
+        if (!wfn::readStateFile(path, *wf, error)) {
+            r.error = error;
+        } else {
+            QVector<moldata::Atom> atoms;
+            atoms.reserve(wf->atomCount());
+            for (int i = 0; i < wf->atomCount(); ++i) {
+                moldata::Atom a;
+                a.element = wf->elements.at(i);
+                const auto& p = wf->positionsAngstrom[size_t(i)];
+                a.position = QVector3D(float(p[0]), float(p[1]), float(p[2]));
+                atoms.append(a);
+            }
+            r.frames.append(atoms);
+            r.frameBonds.append(QVector<moldata::Bond>());   // detected from the geometry
+            r.wavefunction = std::move(wf);
         }
     }
 

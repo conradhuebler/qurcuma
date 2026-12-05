@@ -21,6 +21,7 @@
 #endif
 #include "ncidock.h"
 #include "celldock.h"
+#include "orbitaldock.h"
 
 #include <QDockWidget>
 #include <QMainWindow>
@@ -82,7 +83,7 @@ QList<QDockWidget*> DockManager::allDocks() const
     QList<QDockWidget*> docks;
     for (QDockWidget* d : { m_projectDock, m_structureDock, m_appearanceDock, m_simulationDock,
                             m_outputViewDock, m_nciDock, m_imageGalleryDock, m_chartDock,
-                            m_cellDock, m_chatDock, static_cast<QDockWidget*>(m_scriptDock) })
+                            m_cellDock, m_orbitalDock, m_chatDock, static_cast<QDockWidget*>(m_scriptDock) })
         if (d)
             docks.append(d);
     return docks;
@@ -192,6 +193,11 @@ ScriptDock* DockManager::scriptDockImpl() const
 CellDock* DockManager::cellDockImpl() const
 {
     return qobject_cast<CellDock*>(m_cellDock);
+}
+
+OrbitalDock* DockManager::orbitalDockImpl() const
+{
+    return qobject_cast<OrbitalDock*>(m_orbitalDock);
 }
 
 NciDock* DockManager::nciDockImpl() const
@@ -314,6 +320,7 @@ void DockManager::redockFloating()
     redock(m_imageGalleryDock, DockConfig::ImageGalleryDockArea, m_outputViewDock);
     redock(m_chartDock, DockConfig::ChartDockArea, m_outputViewDock);
     redock(m_cellDock, DockConfig::CellDockArea, m_structureDock);
+    redock(m_orbitalDock, DockConfig::OrbitalDockArea, m_structureDock);
     redock(m_chatDock, DockConfig::ChatDockArea, nullptr);
     redock(m_scriptDock, DockConfig::ScriptDockArea, m_outputViewDock);
 }
@@ -331,6 +338,7 @@ void DockManager::initialize(MoleculeViewer* viewer, Settings* settings)
     m_imageGalleryDock = new ImageGalleryDock(m_mainWindow);
     m_nciDock = new NciDock(m_mainWindow);
     m_cellDock = new CellDock(m_mainWindow);
+    m_orbitalDock = new OrbitalDock(m_mainWindow);
     m_chartDock = new ChartDock(m_mainWindow);
     // Claude Generated 2026 - The script dock is not USE_LLM-gated: it is a place to
     // compute, and it is registered with the tool layer later (MainWindow creates the
@@ -408,6 +416,15 @@ void DockManager::placeDocks()
         if (m_structureDock)
             m_mainWindow->tabifyDockWidget(m_structureDock, m_cellDock);
         m_cellDock->hide();
+    }
+
+    // Orbitals of a wavefunction file: same group, hidden until such a file is opened.
+    // Claude Generated 2026.
+    if (m_orbitalDock) {
+        m_mainWindow->addDockWidget(DockConfig::OrbitalDockArea, m_orbitalDock);
+        if (m_structureDock)
+            m_mainWindow->tabifyDockWidget(m_structureDock, m_orbitalDock);
+        m_orbitalDock->hide();
     }
 
     // The charts join the bottom area next to the output log and start hidden:

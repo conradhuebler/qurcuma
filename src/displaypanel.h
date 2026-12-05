@@ -80,6 +80,11 @@ private:
     // Style
     QComboBox* m_renderingModeCombo = nullptr;
     QComboBox* m_colorSchemeCombo = nullptr;
+    // Claude Generated 2026 - "By Charge": charge source, colour scale, state line.
+    QComboBox* m_chargeSourceCombo = nullptr;
+    QWidget* m_chargeLegend = nullptr;
+    QLabel* m_chargeStatusLabel = nullptr;
+    void updateChargeRows();
     QSlider* m_transparencySlider = nullptr;
     QLabel* m_transparencyLabel = nullptr;
     QDoubleSpinBox* m_shininessSpinBox = nullptr;

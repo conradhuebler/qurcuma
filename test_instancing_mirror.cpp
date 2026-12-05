@@ -36,6 +36,9 @@
 #include "scenecontroller.h"
 #include "tableinstancing.h"
 #include "xrscenebridge.h"
+#include "wavefunction/isosurface.h"
+
+#include <cmath>
 
 namespace {
 
@@ -316,6 +319,7 @@ View3D {
     width: 240; height: 240
     environment: SceneEnvironment { backgroundMode: SceneEnvironment.Color; clearColor: "black" }
     PerspectiveCamera { z: 10; fieldOfView: 60; clipNear: 1 }
+    DirectionalLight { }   // for the lit isosurface of [6]; the unlit lines ignore it
     Node {
         eulerRotation.z: 90
         Node {
@@ -351,6 +355,52 @@ View3D {
     std::cout << "        cyan box " << box.width() << " x " << box.height() << " px" << std::endl;
     check(box.height() > 100 && box.height() > 4 * box.width(),
         "the line shows up and turns with its parent (vertical, not the unrotated horizontal)");
+
+    // Claude Generated 2026 - Wavefunction isosurface through the bridge's mesh mirror: a sphere
+    // of radius 2 Angstrom at the origin (marching tetrahedra of exp(-(r/R)^2) at 1/e), green.
+    std::cout << "\n[6] isosurface mesh through XrSceneBridge" << std::endl;
+    wfn::Grid grid;
+    grid.spacing = 0.25;
+    grid.nx = grid.ny = grid.nz = 41;
+    grid.origin = { -5.0, -5.0, -5.0 };
+    const double radiusBohr = 2.0 / wfn::kAngstromPerBohr;
+    std::vector<float> field(grid.size());
+    for (int k = 0; k < grid.nz; ++k)
+        for (int j = 0; j < grid.ny; ++j)
+            for (int i = 0; i < grid.nx; ++i) {
+                const double x = grid.origin[0] + i * grid.spacing, y = grid.origin[1] + j * grid.spacing,
+                             z = grid.origin[2] + k * grid.spacing;
+                field[grid.index(i, j, k)] = float(std::exp(-(x * x + y * y + z * z) / (radiusBohr * radiusBohr)));
+            }
+    const float zero[3] = { 0, 0, 0 };
+    const wfn::Mesh mesh = wfn::extractIsosurface(field, grid, float(std::exp(-1.0)), 1.0f, zero);
+    const QByteArray v(reinterpret_cast<const char*>(mesh.vertices.data()), qsizetype(mesh.vertices.size() * sizeof(float)));
+    const QByteArray ix(reinterpret_cast<const char*>(mesh.indices.data()), qsizetype(mesh.indices.size() * sizeof(uint32_t)));
+    auto greenBox = [](const QImage& image) {
+        QRect b;
+        const QImage img = image.convertToFormat(QImage::Format_RGB32);
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x) {
+                const QColor c = img.pixelColor(x, y);
+                if (c.green() > 60 && c.green() > 2 * c.red() && c.green() > 2 * c.blue())
+                    b = b.united(QRect(x, y, 1, 1));
+            }
+        return b;
+    };
+    controller.setSurfaceStyle(QColor(0, 220, 0), QColor(220, 0, 0), 1.0f);
+    controller.setSurfaces(v, ix, QVector3D(mesh.minimum[0], mesh.minimum[1], mesh.minimum[2]),
+        QVector3D(mesh.maximum[0], mesh.maximum[1], mesh.maximum[2]), {}, {}, {}, {});
+    const QRect sphere = greenBox(render(view));
+    std::cout << "        green box " << sphere.width() << " x " << sphere.height() << " px" << std::endl;
+    // 2 Angstrom at distance 10 with a 60 degree vertical field of view: 240 * 2/(10 tan 30) / 2 ~ 83 px
+    // in diameter; the perspective of a sphere makes it a little larger.
+    check(sphere.width() > 70 && sphere.width() < 110 && std::abs(sphere.width() - sphere.height()) < 6,
+        "the mirrored sphere is drawn, round, about 2 Angstrom in radius");
+    controller.setSurfaceShown(false);
+    check(greenBox(render(view)).isEmpty(), "hidden with setSurfaceShown(false)");
+    controller.setSurfaceShown(true);
+    controller.clearSurfaces();
+    check(greenBox(render(view)).isEmpty(), "gone after clearSurfaces()");
 }
 
 } // namespace

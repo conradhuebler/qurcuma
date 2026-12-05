@@ -23,6 +23,7 @@ class ProjectDock;
 class ImageGalleryDock;
 class NciDock;
 class CellDock;  // Claude Generated 2026 - cif cell info + repeats
+class OrbitalDock;  // Claude Generated 2026 - orbitals / density of a wavefunction file
 class ChartDock;
 class ChatDock;  // Claude Generated 2026 - CuteChat's
 class ChatHost;
@@ -51,6 +52,7 @@ public:
     ImageGalleryDock* imageGalleryDockImpl() const;
     NciDock* nciDockImpl() const;
     CellDock* cellDockImpl() const;
+    OrbitalDock* orbitalDockImpl() const;
     ChartDock* chartDockImpl() const;
     /// Claude Generated 2026 - the assistant dock (null when built without USE_LLM).
     ChatDock* chatDockImpl() const;
@@ -136,6 +138,7 @@ private:
     QDockWidget* m_imageGalleryDock = nullptr;
     QDockWidget* m_nciDock = nullptr;
     QDockWidget* m_cellDock = nullptr;
+    QDockWidget* m_orbitalDock = nullptr;
     QDockWidget* m_chartDock = nullptr;
     QDockWidget* m_chatDock = nullptr;  // Claude Generated 2026
     ChatHost* m_chatHost = nullptr;

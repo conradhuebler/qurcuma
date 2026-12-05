@@ -184,6 +184,34 @@ Node {
         }
     }
 
+    // Claude Generated 2026 - Wavefunction isosurfaces (orbital lobes, or the electron density in
+    // A only), model-local Angstrom. Lit, both faces drawn (the inside shows through when
+    // transparent); blend only below full opacity. Meshes come from the "inst" object, so the
+    // headset gets its own copies (XrSceneBridge).
+    component SurfaceModel: ToggledModel {
+        id: surfaceModel
+        property color surfaceColor
+        materials: PrincipledMaterial {
+            baseColor: Qt.rgba(surfaceModel.surfaceColor.r, surfaceModel.surfaceColor.g, surfaceModel.surfaceColor.b,
+                               content.ctl.surfaceOpacity)
+            metalness: 0.0
+            roughness: 0.35
+            cullMode: Material.NoCulling
+            alphaMode: content.ctl.surfaceOpacity < 0.999 ? PrincipledMaterial.Blend
+                                                          : PrincipledMaterial.Opaque
+        }
+    }
+    SurfaceModel {
+        visible: content.ctl.surfaceAVisible
+        geometry: content.inst.surfaceGeometryA
+        surfaceColor: content.ctl.surfaceColorA
+    }
+    SurfaceModel {
+        visible: content.ctl.surfaceBVisible
+        geometry: content.inst.surfaceGeometryB
+        surfaceColor: content.ctl.surfaceColorB
+    }
+
     // Measurement lines (distance/angle/dihedral), unlit cyan.
     ToggledModel {
         source: "#Cylinder"

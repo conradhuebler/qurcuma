@@ -13,10 +13,11 @@ Detail per topic lives in `docs/architecture/`; this file keeps rules and entry 
 - Looks (`look.h`) set colour/material/fog/effects only, never quick toggles.
 - VR output (OpenXR, `vrsession.*`, `QURCUMA_HAS_XR`): the headset draws the desktop `SceneController` through mirrored instance tables; not yet tried on the headset. [vr.md](../docs/architecture/vr.md)
 - Performance plan: [WP-performance.md](../docs/WP-performance.md). Details: [viewer-scenecontroller.md](../docs/architecture/viewer-scenecontroller.md).
-- Open (to clarify): source of charges for "By Charge"; today only a side product of the NCI analysis.
+- "By Charge": source EEQ (curcuma GFN-FF) or GFN2 Mulliken (`MoleculeViewer::chargeSource()`), computed by `ChargeWorker` (`chargeworker.*`, own thread, neutral structure) or taken from a matching wavefunction file or the NCI analysis. A composition change drops them, moved atoms keep them until the new ones arrive (`MainWindow::onStructureMaybeChanged`, 1 s poll for MD).
 
 ## Analysis overlays
 - NCI overlay: free functions in `ncianalysis.*` (`namespace nci`), worker on its own thread, contacts drawn as dashed segments. Tests `test_nci`, `test_nci_gfnff`. [nci-overlay.md](../docs/architecture/nci-overlay.md)
+- Wavefunction (curcuma `-wf_save` state file, JSON/CBOR): reader, grid evaluation and marching tetrahedra in `wavefunction/` (no curcuma API; test `test_wavefunction`), `WavefunctionWorker` on its own thread, meshes as `SurfaceGeometry` in `MoleculeModels.qml`. `MainWindow::showWavefunction()` is the one entry point (file now, an in-app run later). [WP-wavefunction.md](../docs/WP-wavefunction.md)
 - RMSD workspace (`rmsdwidget.*`): reference plus tinted overlays, curcuma `RMSDDriver`. [rmsd-workspace.md](../docs/architecture/rmsd-workspace.md)
 - Tracked quantities in the chart (`measurements.*`) are a Qt adapter over curcuma geometry functions; no second implementation here. Test `test_measurements`.
 

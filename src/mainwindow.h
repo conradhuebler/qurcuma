@@ -43,6 +43,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <functional>
+#include <memory>
 
 #include "dialogs/nmrspectrumdialog.h"
 #include "modifiabletextedit.h"
@@ -56,6 +57,13 @@ class DisplayPanel;  // Claude Generated 2026 - docked viewer display options (r
 class CommandPalette;  // Claude Generated 2026 - P3 Ctrl+K command palette
 class RMSDWidget;  // Claude Generated 2026 - RMSD / align tool (Analysis dock)
 class CellDock;    // Claude Generated 2026 - cell info + repeats of a loaded cif
+class OrbitalDock;         // Claude Generated 2026 - orbitals / density of a wavefunction file
+class WavefunctionWorker;  // Claude Generated 2026 - off-thread isosurfaces
+class ChargeWorker;        // Claude Generated 2026 - EEQ / GFN2 charges for "By Charge"
+class QTimer;
+namespace wfn {
+struct Wavefunction;
+}
 class WorkspaceManager;  // Claude Generated Phase 4 - Workspace management
 class AtomListPanel;  // Claude Generated Phase 2C - Atom list panel with table view
 class DockManager;          // Claude Generated 2026 - owns all docks and layout presets
@@ -536,6 +544,47 @@ private:
     QThread* m_nciThread = nullptr;
     NciAnalysisWorker* m_nciWorker = nullptr;
     quint64 m_nciRequestId = 0;        // monotonic; late results for old frames are dropped
+    int m_nciChargeSource = 0;         // Claude Generated 2026 - MoleculeViewer::ChargeSource of the last analysis
+
+    // Claude Generated 2026 - Wavefunction (curcuma -wf_save state file): orbitals and density as
+    // isosurfaces, Mulliken charges for "By Charge". showWavefunction() is the one entry point, for a
+    // file (loadMoleculeFile) and later for an in-memory result of an in-app run.
+    void setupWavefunction();
+    void showWavefunction(std::shared_ptr<const wfn::Wavefunction> wavefunction);
+    void clearWavefunction();
+    /// Does the shown frame carry the wavefunction's atoms (same elements, same geometry up to one
+    /// common shift)? On true, @p offset is the shift (viewer minus file), Angstrom.
+    bool wavefunctionMatches(const QVector<moldata::Atom>& atoms, QVector3D* offset) const;
+    void requestSurfaces();
+    /// The shown structure may have changed (load, edit, frame, MD): drop or recompute what
+    /// depends on it (surfaces, charges).
+    void onStructureMaybeChanged();
+    std::shared_ptr<const wfn::Wavefunction> m_wavefunction;
+    QVector3D m_wavefunctionOffset;
+    bool m_wavefunctionShownMatches = false;
+    OrbitalDock* m_orbitalDock = nullptr;
+    QThread* m_wavefunctionThread = nullptr;
+    WavefunctionWorker* m_wavefunctionWorker = nullptr;
+    quint64 m_surfaceRequestId = 0;
+
+    // Claude Generated 2026 - Charges for "By Charge" (EEQ or GFN2), computed by ChargeWorker on its
+    // own thread for the structure shown, or taken from a matching wavefunction file.
+    void requestCharges();
+    /// Show @p charges for the current frame as source @p source (MoleculeViewer::ChargeSource);
+    /// @p key is the structure they were computed for (empty: the current one).
+    void applyCharges(const QVector<float>& charges, int source, const QString& origin,
+        const QByteArray& key = QByteArray());
+    QThread* m_chargeThread = nullptr;
+    ChargeWorker* m_chargeWorker = nullptr;
+    quint64 m_chargeRequestId = 0;
+    QByteArray m_chargesKey;           // structure key of the charges shown (empty: none)
+    int m_chargesSource = -1;
+    QVector<float> m_chargesShown;     // what applyCharges() gave the viewer
+    QByteArray m_pendingChargesKey;    // structure key of the request on its way
+    int m_pendingChargesSource = -1;
+    QTimer* m_structureWatch = nullptr; // polls the structure key (MD moves atoms without a signal)
+    QTimer* m_chargeDelay = nullptr;    // coalesces bursts of structure changes
+    QActionGroup* m_chargeSourceGroup = nullptr;
     bool m_nciLiveMd = false;          // keep the GFN-FF contact list live during MD
     bool m_nciSelectionSyncing = false; // guards table <-> viewer selection feedback
     // Claude Generated 2026 - NCI quick access: one shared action set feeds the

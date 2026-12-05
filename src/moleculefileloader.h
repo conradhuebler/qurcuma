@@ -17,6 +17,12 @@
 #include <QVector3D>
 #include <QVector>
 
+#include <memory>
+
+namespace wfn {
+struct Wavefunction;
+}
+
 class MoleculeFileLoader
 {
 public:
@@ -85,6 +91,9 @@ public:
         /// Claude Generated 2026 - One thermal ellipsoid per atom of frame 0 (a cif
         /// with displacement parameters); empty otherwise.
         QVector<moldata::Ellipsoid> ellipsoids;
+        /// Claude Generated 2026 - The parsed curcuma wavefunction state file (orbitals, Mulliken
+        /// charges) when the file is one; null otherwise.
+        std::shared_ptr<const wfn::Wavefunction> wavefunction;
 
         int frameCount() const { return frames.size(); }
     };

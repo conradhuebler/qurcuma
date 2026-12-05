@@ -4,6 +4,7 @@
 #include "xrscenebridge.h"
 
 #include "scenecontroller.h"
+#include "surfacegeometry.h"
 #include "tableinstancing.h"
 
 XrSceneBridge::XrSceneBridge(SceneController* scene, QObject* parent)
@@ -23,6 +24,12 @@ XrSceneBridge::XrSceneBridge(SceneController* scene, QObject* parent)
     m_nciLines = mirror(scene->nciInstancing());
     m_cellLines = mirror(scene->cellInstancing());
     m_selectionHalos = mirror(scene->selectionHaloInstancing());
+    m_surfaceA = new SurfaceGeometry(nullptr);
+    m_surfaceA->setParent(this);
+    m_surfaceA->mirror(qobject_cast<SurfaceGeometry*>(scene->surfaceGeometryA()));
+    m_surfaceB = new SurfaceGeometry(nullptr);
+    m_surfaceB->setParent(this);
+    m_surfaceB->mirror(qobject_cast<SurfaceGeometry*>(scene->surfaceGeometryB()));
 }
 
 // Same ownership pattern as SceneController: a QQuick3DObject without a scene parent (the
@@ -48,3 +55,5 @@ QQuick3DInstancing* XrSceneBridge::wallForceTipsInstancing() const { return m_wa
 QQuick3DInstancing* XrSceneBridge::nciInstancing() const { return m_nciLines; }
 QQuick3DInstancing* XrSceneBridge::cellInstancing() const { return m_cellLines; }
 QQuick3DInstancing* XrSceneBridge::selectionHaloInstancing() const { return m_selectionHalos; }
+QQuick3DGeometry* XrSceneBridge::surfaceGeometryA() const { return m_surfaceA; }
+QQuick3DGeometry* XrSceneBridge::surfaceGeometryB() const { return m_surfaceB; }

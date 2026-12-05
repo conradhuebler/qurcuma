@@ -95,6 +95,10 @@
 #include "frequencydialog.h"
 #include "displaypanel.h"
 #include "docks/celldock.h"  // Claude Generated 2026 - cif unit cell + repeats
+#include "docks/orbitaldock.h"  // Claude Generated 2026 - orbitals / density of a wavefunction file
+#include "wavefunction/wavefunction.h"  // Claude Generated 2026 - curcuma state file
+#include "wavefunctionworker.h"  // Claude Generated 2026 - off-thread isosurfaces
+#include "chargeworker.h"  // Claude Generated 2026 - EEQ / GFN2 charges
 #include "widgets/commandpalette.h"
 #include "docks/chartdock.h"  // Claude Generated 2026 - live MD temperature/energy charts
 
@@ -210,6 +214,15 @@ MainWindow::~MainWindow()
         m_nciThread->quit();
         m_nciThread->wait();
     }
+    // Claude Generated 2026 - Same for the surface and charge workers. A running grid stops at
+    // the next z plane; a running SCF is waited for.
+    if (m_wavefunctionWorker)
+        m_wavefunctionWorker->supersede(~quint64(0));
+    for (QThread* t : { m_wavefunctionThread, m_chargeThread })
+        if (t) {
+            t->quit();
+            t->wait();
+        }
 #ifdef USE_LLM
     // Claude Generated 2026 - The agent loop is joined by the dock's ChatEngine when the dock goes,
     // which is after this body. A turn waiting for an approval would then call back into a half
@@ -931,8 +944,30 @@ void MainWindow::createMenus()
         const QString path = QFileDialog::getOpenFileName(this,
             tr("Open Molecule File"),
             startDir,
-            tr("Molecule Files (*.xyz *.vtf *.pdb *.mol2 *.cif);;All Files (*)"));
+            tr("Molecule Files (*.xyz *.vtf *.pdb *.mol2 *.cif);;"
+               "curcuma Wavefunction (*.json *.cbor);;All Files (*)"));
         if (path.isEmpty()) return;
+        loadMoleculeFile(path);
+    });
+
+    // Claude Generated 2026 - curcuma state file (-wf_save): structure, orbitals, GFN2 charges.
+    QAction* openWavefunctionAction = fileMenu->addAction(QIcon::fromTheme("document-open"),
+        tr("Open &Wavefunction..."));
+    openWavefunctionAction->setToolTip(tr("Open a curcuma state file written with -wf_save "
+                                          "(GFN1/GFN2): structure, orbitals, electron density, charges"));
+    connect(openWavefunctionAction, &QAction::triggered, this, [this]() {
+        const QString startDir = m_workingDirectory.isEmpty() ? QDir::homePath() : m_workingDirectory;
+        const QString path = QFileDialog::getOpenFileName(this, tr("Open Wavefunction"), startDir,
+            tr("curcuma Wavefunction (*.json *.cbor);;All Files (*)"));
+        if (path.isEmpty())
+            return;
+        if (!wfn::isStateFile(path)) {
+            QMessageBox::warning(this, tr("Open Wavefunction"),
+                tr("%1 is not a curcuma wavefunction file.\n\nWrite one with\n"
+                   "curcuma -sp mol.xyz -method gfn2 -wf_save state.json")
+                    .arg(QFileInfo(path).fileName()));
+            return;
+        }
         loadMoleculeFile(path);
     });
 
@@ -1510,6 +1545,25 @@ void MainWindow::createMenus()
             syncVisualizationDialog();
         });
     }
+    // Claude Generated 2026 - Where "By Charge" takes its charges from (also in the Display panel).
+    m_colorSchemeMenu->addSeparator();
+    QMenu* chargeMenu = m_colorSchemeMenu->addMenu(tr("Charges From"));
+    m_chargeSourceGroup = new QActionGroup(this);
+    for (const auto& c : { qMakePair(int(MoleculeViewer::ChargeSource::Eeq), tr("EEQ (GFN-FF)")),
+             qMakePair(int(MoleculeViewer::ChargeSource::Sqm), tr("GFN2 (Mulliken)")) }) {
+        QAction* a = chargeMenu->addAction(c.second);
+        a->setCheckable(true);
+        a->setData(c.first);
+        a->setChecked(m_moleculeView && int(m_moleculeView->chargeSource()) == c.first);
+        m_chargeSourceGroup->addAction(a);
+        connect(a, &QAction::triggered, this, [this, source = c.first]() {
+            if (!m_moleculeView)
+                return;
+            m_moleculeView->setChargeSource(static_cast<MoleculeViewer::ChargeSource>(source));
+            m_moleculeView->setColorScheme(MoleculeViewer::ColorScheme::ByCharge);
+            syncVisualizationDialog();
+        });
+    }
 
     // Claude Generated 2026 - Looks (UX stage 3): one menu for the viewer bar's Look
     // button, the View menu, the viewport context menu and the palette. Rebuilt on
@@ -1573,6 +1627,7 @@ void MainWindow::createMenus()
     addDockToggle(m_imageGalleryDock,     tr("I&mages"));
     addDockToggle(m_chartDock,            tr("&Charts"));
     addDockToggle(m_cellDock,             tr("&Unit Cell"));
+    addDockToggle(m_dockManager ? m_dockManager->orbitalDockImpl() : nullptr, tr("O&rbitals"));
 #ifdef USE_LLM
     // Claude Generated 2026 - The assistant starts hidden, so without this entry
     // there would be no way to open it at all.
@@ -4757,6 +4812,7 @@ void MainWindow::loadMoleculeFile(const QString filePath, const MoleculeFileLoad
     // loaded the file. Only used at the end to decide whether to auto-switch
     // the working directory to the file's parent directory.
     bool fileLoaded = false;
+    std::shared_ptr<const wfn::Wavefunction> loadedWavefunction;  // Claude Generated 2026
 
     {
         // Claude Generated 2026 - Every format through the shared MoleculeFileLoader
@@ -4771,8 +4827,18 @@ void MainWindow::loadMoleculeFile(const QString filePath, const MoleculeFileLoad
         else if (filePath != m_cifPath)
             m_cifOptions = MoleculeFileLoader::CifOptions();
         const MoleculeFileLoader::Result r = MoleculeFileLoader::load(filePath, m_cifOptions);
+        loadedWavefunction = r.wavefunction;
         if (!r.supported) {
             statusBar()->showMessage(tr("Unsupported file format: %1").arg(suffix), 2000);
+        } else if (r.ok && r.wavefunction) {
+            // Claude Generated 2026 - A wavefunction file is JSON or binary CBOR, not structure
+            // text: the editor gets the structure as XYZ instead.
+            QString xyz = QStringLiteral("%1\n%2\n").arg(r.frames.first().size()).arg(QFileInfo(filePath).fileName());
+            for (const moldata::Atom& a : r.frames.first())
+                xyz += QStringLiteral("%1 %2 %3 %4\n").arg(a.element)
+                           .arg(a.position.x(), 0, 'f', 6).arg(a.position.y(), 0, 'f', 6).arg(a.position.z(), 0, 'f', 6);
+            m_structureView->setPlainText(xyz);
+            m_structureFileEdit->setText(QFileInfo(filePath).fileName());
         } else if (r.ok) {
             // Load the raw file contents into the structure editor.
             QFile file(filePath);
@@ -4781,6 +4847,8 @@ void MainWindow::loadMoleculeFile(const QString filePath, const MoleculeFileLoad
                 m_structureFileEdit->setText(QFileInfo(filePath).fileName());
                 file.close();
             }
+        }
+        if (r.ok) {
             m_moleculeView->setFrameCount(r.frameCount());
             m_moleculeView->clearScenePublic();
             m_moleculeView->setTrajectoryData(r.frames, r.frameBonds);
@@ -4839,7 +4907,7 @@ void MainWindow::loadMoleculeFile(const QString filePath, const MoleculeFileLoad
                 if (m_cellDock)
                     m_cellDock->clearCif();
             }
-        } else {
+        } else if (r.supported) {
             m_moleculeView->clearScenePublic();
             qWarning() << "Failed to parse file:" << filePath << r.error;
             statusBar()->showMessage(r.error.isEmpty()
@@ -4866,6 +4934,12 @@ void MainWindow::loadMoleculeFile(const QString filePath, const MoleculeFileLoad
         // lesson.json sidecar in its directory references it), restore the stored
         // simulation conditions into the dock. No-op for ordinary files.
         m_lessonController->applyConditions(filePath);
+        // Claude Generated 2026 - A wavefunction file brings its orbitals; any other file ends
+        // the previous one (its surfaces would belong to another structure).
+        if (loadedWavefunction)
+            showWavefunction(loadedWavefunction);
+        else
+            clearWavefunction();
     }
 }
 
@@ -5203,6 +5277,9 @@ void MainWindow::createDockWidgets()
 
     m_cellDock = m_dockManager->cellDockImpl();
     setupCellDock();
+
+    // Claude Generated 2026 - Orbitals/density of a wavefunction file and the "By Charge" charges.
+    setupWavefunction();
 
     // Viewer-bar "Photo" button → dialog-free quick export into the working folder.
     if (m_moleculeView) {
@@ -5647,11 +5724,11 @@ bool MainWindow::forwardDockDragEvent(QObject* obj, QEvent* event)
         drop->setAccepted(fwd.isAccepted());
     };
     if (type == QEvent::DragEnter) {
-        QDragEnterEvent fwd(pos.toPoint(), drop->possibleActions(), drop->mimeData(),
+        QDragEnterEvent fwd(pos, drop->possibleActions(), drop->mimeData(),
                             drop->buttons(), drop->modifiers());
         forward(fwd);
     } else if (type == QEvent::DragMove) {
-        QDragMoveEvent fwd(pos.toPoint(), drop->possibleActions(), drop->mimeData(),
+        QDragMoveEvent fwd(pos, drop->possibleActions(), drop->mimeData(),
                            drop->buttons(), drop->modifiers());
         forward(fwd);
     } else {
@@ -5853,17 +5930,15 @@ void MainWindow::setupNciAnalysis()
         },
         Qt::QueuedConnection);
 
+    // Claude Generated 2026 - The analysis computes the charges anyway (EEQ for GFN-FF, Mulliken
+    // for GFN2); they become the "By Charge" charges of that source, same bookkeeping as ChargeWorker.
     connect(m_nciWorker, &NciAnalysisWorker::chargesReady, this,
         [this](quint64 requestId, int frame, const QVector<float>& charges) {
             if (requestId != m_nciRequestId || !m_moleculeView)
                 return;
             if (frame != m_moleculeView->getCurrentFrame())
                 return;
-            m_moleculeView->setAtomCharges(charges);
-            statusBar()->showMessage(
-                tr("Atomic charges available - select \"By Charge\" in the Display panel "
-                   "to colour the structure by them."),
-                6000);
+            applyCharges(charges, m_nciChargeSource, tr("from the interaction analysis"));
         },
         Qt::QueuedConnection);
 
@@ -5994,6 +6069,7 @@ void MainWindow::startNciAnalysis(int source)
         return;
     }
     request.method = (source == 2) ? QStringLiteral("gfnff") : QStringLiteral("gfn2");
+    m_nciChargeSource = (source == 2) ? int(MoleculeViewer::ChargeSource::Eeq) : int(MoleculeViewer::ChargeSource::Sqm);
     request.frame = m_moleculeView->getCurrentFrame();
     request.options = m_moleculeView->getNciOptions();
     request.requestId = ++m_nciRequestId;
@@ -6453,4 +6529,352 @@ bool MainWindow::approveToolCall(const ToolSpec& spec, const QJsonObject& args)
     }
     Q_UNUSED(deny)
     return box.clickedButton() == once;
+}
+
+// ---------------------------------------------------------------------------
+// Claude Generated 2026 - Wavefunction (orbitals, density) and "By Charge" charges.
+// ---------------------------------------------------------------------------
+namespace {
+
+/// Elements in order: equal keys = same composition and atom order.
+QByteArray compositionKey(const QVector<moldata::Atom>& atoms)
+{
+    QByteArray key;
+    for (const moldata::Atom& a : atoms) {
+        key += a.element.toLatin1();
+        key += ',';
+    }
+    return key;
+}
+
+/// Composition plus positions rounded to 1e-4 Angstrom: equal keys = same structure.
+QByteArray structureKey(const QVector<moldata::Atom>& atoms)
+{
+    QByteArray key = compositionKey(atoms);
+    for (const moldata::Atom& a : atoms)
+        for (int d = 0; d < 3; ++d)
+            key += QByteArray::number(qRound64(double(a.position[d]) * 1e4)) + ';';
+    return key;
+}
+
+QString chargeSourceName(int source)
+{
+    return source == int(MoleculeViewer::ChargeSource::Sqm) ? QObject::tr("GFN2 Mulliken")
+                                                             : QObject::tr("EEQ (GFN-FF)");
+}
+
+}  // namespace
+
+void MainWindow::setupWavefunction()
+{
+    if (m_wavefunctionThread || !m_moleculeView)
+        return;
+    qRegisterMetaType<WavefunctionWorker::Request>("WavefunctionWorker::Request");
+    qRegisterMetaType<WavefunctionWorker::Result>("WavefunctionWorker::Result");
+
+    // Surfaces: own thread for the session, like the NCI analysis (the simulation thread is busy
+    // with its MD timer, and a large density grid takes seconds).
+    m_wavefunctionThread = new QThread(this);
+    m_wavefunctionWorker = new WavefunctionWorker;
+    m_wavefunctionWorker->moveToThread(m_wavefunctionThread);
+    connect(m_wavefunctionThread, &QThread::finished, m_wavefunctionWorker, &QObject::deleteLater);
+    m_wavefunctionThread->start();
+    connect(m_wavefunctionWorker, &WavefunctionWorker::finished, this,
+        [this](const WavefunctionWorker::Result& r) {
+            if (r.id != m_surfaceRequestId || !m_wavefunctionShownMatches)
+                return;
+            m_moleculeView->setIsosurfaces(r.verticesA, r.indicesA, r.minA, r.maxA, r.verticesB,
+                r.indicesB, r.minB, r.maxB);
+            if (m_orbitalDock)
+                m_orbitalDock->setStatus(r.triangles == 0
+                        ? tr("No surface at this isovalue (values on the grid: %1 to %2).")
+                              .arg(r.fieldMin, 0, 'g', 3).arg(r.fieldMax, 0, 'g', 3)
+                        : tr("%1 triangles, %2 grid points, %3 ms")
+                              .arg(r.triangles).arg(r.gridPoints).arg(r.milliseconds));
+        },
+        Qt::QueuedConnection);
+    connect(m_wavefunctionWorker, &WavefunctionWorker::failed, this,
+        [this](quint64 id, const QString& message) {
+            if (id == m_surfaceRequestId && m_orbitalDock)
+                m_orbitalDock->setStatus(message);
+        },
+        Qt::QueuedConnection);
+
+    m_orbitalDock = m_dockManager ? m_dockManager->orbitalDockImpl() : nullptr;
+    if (m_orbitalDock) {
+        connect(m_orbitalDock, &OrbitalDock::surfaceRequested, this, &MainWindow::requestSurfaces);
+        connect(m_orbitalDock, &OrbitalDock::surfacesShownChanged, this,
+            [this](bool on) { m_moleculeView->setIsosurfacesShown(on); });
+        connect(m_orbitalDock, &OrbitalDock::styleChanged, this,
+            [this](const QColor& a, const QColor& b, float opacity) {
+                m_moleculeView->setIsosurfaceStyle(a, b, opacity);
+            });
+        m_moleculeView->setIsosurfaceStyle(m_orbitalDock->colorA(), m_orbitalDock->colorB(),
+            m_orbitalDock->opacity());
+    }
+
+    // Charges: own thread as well; a GFN2 SCF must not stall the GUI or a running MD.
+    qRegisterMetaType<ChargeWorker::Request>("ChargeWorker::Request");
+    m_chargeThread = new QThread(this);
+    m_chargeWorker = new ChargeWorker;
+    m_chargeWorker->moveToThread(m_chargeThread);
+    connect(m_chargeThread, &QThread::finished, m_chargeWorker, &QObject::deleteLater);
+    m_chargeThread->start();
+    connect(m_chargeWorker, &ChargeWorker::chargesReady, this,
+        [this](quint64 id, const QVector<float>& charges, qint64 ms) {
+            if (id != m_chargeRequestId)
+                return;
+            const QByteArray computedFor = m_pendingChargesKey;
+            const int source = m_pendingChargesSource;
+            m_pendingChargesKey.clear();
+            const QVector<moldata::Atom> atoms = m_moleculeView->getCurrentFrameAtoms();
+            if (!computedFor.startsWith(compositionKey(atoms)) || computedFor.count(',') != atoms.size())
+                return;  // other atoms by now; the structure watch asks again
+            // Atoms that only moved meanwhile (MD) get these until the next result: they carry the
+            // key they were computed for, so the watch sees the difference and asks again.
+            applyCharges(charges, source, tr("computed in %1 ms").arg(ms), computedFor);
+            onStructureMaybeChanged();
+        },
+        Qt::QueuedConnection);
+    connect(m_chargeWorker, &ChargeWorker::failed, this,
+        [this](quint64 id, const QString& message) {
+            if (id != m_chargeRequestId)
+                return;
+            // Remembered as done for this structure and source, so the watch does not retry it
+            // every second; a new structure or source asks again.
+            m_chargesKey = m_pendingChargesKey;
+            m_chargesSource = m_pendingChargesSource;
+            m_chargesShown.clear();
+            m_pendingChargesKey.clear();
+            m_moleculeView->setChargeStatus(message);
+        },
+        Qt::QueuedConnection);
+
+    m_chargeDelay = new QTimer(this);
+    m_chargeDelay->setSingleShot(true);
+    m_chargeDelay->setInterval(300);
+    connect(m_chargeDelay, &QTimer::timeout, this, &MainWindow::requestCharges);
+
+    // A running MD moves the atoms without moleculeUpdated; a slow poll of the structure key
+    // catches it (cheap: one pass over the atoms, only while charges or surfaces are shown).
+    m_structureWatch = new QTimer(this);
+    m_structureWatch->setInterval(1000);
+    connect(m_structureWatch, &QTimer::timeout, this, &MainWindow::onStructureMaybeChanged);
+    m_structureWatch->start();
+    connect(m_moleculeView, &MoleculeViewer::moleculeUpdated, this, &MainWindow::onStructureMaybeChanged);
+    connect(m_moleculeView, &MoleculeViewer::frameChanged, this, &MainWindow::onStructureMaybeChanged);
+    connect(m_moleculeView, &MoleculeViewer::colorSchemeChanged, this,
+        [this](MoleculeViewer::ColorScheme scheme) {
+            if (scheme == MoleculeViewer::ColorScheme::ByCharge)
+                requestCharges();
+        });
+    connect(m_moleculeView, &MoleculeViewer::chargeSourceChanged, this, [this](MoleculeViewer::ChargeSource source) {
+        if (m_chargeSourceGroup)
+            for (QAction* a : m_chargeSourceGroup->actions())
+                a->setChecked(a->data().toInt() == int(source));
+        requestCharges();
+    });
+}
+
+void MainWindow::showWavefunction(std::shared_ptr<const wfn::Wavefunction> wavefunction)
+{
+    if (!wavefunction) {
+        clearWavefunction();
+        return;
+    }
+    m_wavefunction = std::move(wavefunction);
+    m_moleculeView->clearIsosurfaces();
+    m_wavefunctionShownMatches = wavefunctionMatches(m_moleculeView->getCurrentFrameAtoms(), &m_wavefunctionOffset);
+    if (m_orbitalDock) {
+        m_orbitalDock->setWavefunction(*m_wavefunction, QFileInfo(m_wavefunction->source).fileName());
+        m_orbitalDock->setStructureMatches(m_wavefunctionShownMatches);
+        m_orbitalDock->show();
+        m_orbitalDock->raise();
+    }
+    requestSurfaces();
+    // The file's charges are the GFN2 charges of this structure; refresh "By Charge" if it shows them.
+    m_chargesKey.clear();
+    requestCharges();
+}
+
+void MainWindow::clearWavefunction()
+{
+    if (!m_wavefunction)
+        return;
+    m_wavefunction.reset();
+    m_wavefunctionShownMatches = false;
+    ++m_surfaceRequestId;
+    if (m_wavefunctionWorker)
+        m_wavefunctionWorker->supersede(m_surfaceRequestId);
+    m_moleculeView->clearIsosurfaces();
+    if (m_orbitalDock)
+        m_orbitalDock->clearWavefunction();
+}
+
+bool MainWindow::wavefunctionMatches(const QVector<moldata::Atom>& atoms, QVector3D* offset) const
+{
+    const wfn::Wavefunction* wf = m_wavefunction.get();
+    if (!wf || atoms.size() != wf->atomCount() || atoms.isEmpty())
+        return false;
+    auto filePos = [wf](int i) {
+        const auto& p = wf->positionsAngstrom[size_t(i)];
+        return QVector3D(float(p[0]), float(p[1]), float(p[2]));
+    };
+    // "Center on load" and Center shift every atom by one vector; that is still the same structure.
+    const QVector3D shift = atoms.first().position - filePos(0);
+    for (int i = 0; i < atoms.size(); ++i) {
+        if (atoms[i].element.compare(wf->elements.at(i), Qt::CaseInsensitive) != 0)
+            return false;
+        if ((atoms[i].position - filePos(i) - shift).length() > 1e-3f)
+            return false;
+    }
+    if (offset)
+        *offset = shift;
+    return true;
+}
+
+void MainWindow::requestSurfaces()
+{
+    if (!m_wavefunctionWorker || !m_orbitalDock || !m_wavefunction || !m_wavefunctionShownMatches)
+        return;
+    const int orbital = m_orbitalDock->currentOrbital();
+    if (orbital < -1 || !m_wavefunction->hasOrbitals())
+        return;  // no row selected / nothing to draw
+    WavefunctionWorker::Request request;
+    request.id = ++m_surfaceRequestId;
+    request.wavefunction = m_wavefunction;
+    request.orbital = orbital;
+    request.isovalue = m_orbitalDock->isovalue();
+    request.spacingAngstrom = m_orbitalDock->spacingAngstrom();
+    request.offset = m_wavefunctionOffset;
+    m_wavefunctionWorker->supersede(request.id);
+    m_orbitalDock->setStatus(orbital >= 0 ? tr("Computing orbital %1 ...").arg(orbital + 1)
+                                          : tr("Computing the electron density ..."));
+    QMetaObject::invokeMethod(m_wavefunctionWorker, "compute", Qt::QueuedConnection,
+        Q_ARG(WavefunctionWorker::Request, request));
+}
+
+void MainWindow::onStructureMaybeChanged()
+{
+    if (!m_moleculeView)
+        return;
+    const bool byCharge = m_moleculeView->getColorScheme() == MoleculeViewer::ColorScheme::ByCharge;
+    if (!m_wavefunction && !byCharge && m_chargesKey.isEmpty())
+        return;
+    const QVector<moldata::Atom> atoms = m_moleculeView->getCurrentFrameAtoms();
+
+    // Surfaces belong to the file's geometry: removed as soon as the structure differs, back when
+    // it is the file's again (undo, reload); a common shift (Center) only moves them.
+    if (m_wavefunction) {
+        QVector3D offset;
+        const bool matches = wavefunctionMatches(atoms, &offset);
+        if (matches != m_wavefunctionShownMatches || (matches && offset != m_wavefunctionOffset)) {
+            m_wavefunctionShownMatches = matches;
+            m_wavefunctionOffset = offset;
+            if (m_orbitalDock)
+                m_orbitalDock->setStructureMatches(matches);
+            if (matches) {
+                requestSurfaces();
+            } else {
+                ++m_surfaceRequestId;
+                if (m_wavefunctionWorker)
+                    m_wavefunctionWorker->supersede(m_surfaceRequestId);
+                m_moleculeView->clearIsosurfaces();
+            }
+        }
+    }
+
+    // Charges: a different composition or atom order drops them at once (they would sit on the
+    // wrong atoms); moved atoms keep the old values until the new ones arrive.
+    // A reload or snapshot rebuilds the atoms with charge 0 although the structure is the same:
+    // what the viewer holds is then no longer what was applied.
+    if (!m_chargesKey.isEmpty() && !m_chargesShown.isEmpty()) {
+        bool same = atoms.size() == m_chargesShown.size();
+        for (int i = 0; same && i < atoms.size(); ++i)
+            same = atoms[i].charge == m_chargesShown[i];
+        if (!same) {
+            m_chargesKey.clear();
+            m_chargesSource = -1;
+            m_chargesShown.clear();
+        }
+    }
+    if (!m_chargesKey.isEmpty()) {
+        const QByteArray key = structureKey(atoms);
+        if (key != m_chargesKey) {
+            if (!m_chargesKey.startsWith(compositionKey(atoms))
+                || m_chargesKey.count(',') != atoms.size()) {
+                m_chargesKey.clear();
+                m_chargesSource = -1;
+                m_chargesShown.clear();
+                m_moleculeView->setAtomCharges(QVector<float>(atoms.size(), 0.0f));
+                m_moleculeView->setChargeStatus(tr("Structure changed: charges dropped."));
+            }
+            if (byCharge)
+                m_chargeDelay->start();
+        }
+    } else if (byCharge && !m_chargeDelay->isActive() && m_pendingChargesKey.isEmpty()) {
+        m_chargeDelay->start();
+    }
+}
+
+void MainWindow::requestCharges()
+{
+    if (!m_moleculeView || !m_chargeWorker
+        || m_moleculeView->getColorScheme() != MoleculeViewer::ColorScheme::ByCharge)
+        return;
+    const QVector<moldata::Atom> atoms = m_moleculeView->getCurrentFrameAtoms();
+    if (atoms.isEmpty())
+        return;
+    const int source = int(m_moleculeView->chargeSource());
+    const QByteArray key = structureKey(atoms);
+    if (key == m_chargesKey && source == m_chargesSource)
+        return;  // shown already
+    if (key == m_pendingChargesKey && source == m_pendingChargesSource)
+        return;  // on its way
+
+    // GFN2 charges of an opened wavefunction file for its own structure: no calculation needed.
+    if (source == int(MoleculeViewer::ChargeSource::Sqm) && m_wavefunction
+        && int(m_wavefunction->atomicCharges.size()) == atoms.size() && wavefunctionMatches(atoms, nullptr)) {
+        QVector<float> q(atoms.size());
+        for (int i = 0; i < atoms.size(); ++i)
+            q[i] = float(m_wavefunction->atomicCharges[size_t(i)]);
+        applyCharges(q, source, tr("from %1").arg(QFileInfo(m_wavefunction->source).fileName()));
+        return;
+    }
+
+    ChargeWorker::Request request;
+    request.id = ++m_chargeRequestId;
+    request.source = static_cast<ChargeWorker::Source>(source);
+    request.atoms = atoms;
+    m_pendingChargesKey = key;
+    m_pendingChargesSource = source;
+    m_chargeWorker->supersede(request.id);
+    m_moleculeView->setChargeStatus(tr("Computing %1 charges ...").arg(chargeSourceName(source)));
+    QMetaObject::invokeMethod(m_chargeWorker, "compute", Qt::QueuedConnection,
+        Q_ARG(ChargeWorker::Request, request));
+}
+
+void MainWindow::applyCharges(const QVector<float>& charges, int source, const QString& origin,
+    const QByteArray& key)
+{
+    const QVector<moldata::Atom> atoms = m_moleculeView->getCurrentFrameAtoms();
+    if (charges.size() != atoms.size())
+        return;
+    m_moleculeView->setAtomCharges(charges);
+    m_chargesShown = charges;
+    m_chargesKey = key.isEmpty() ? structureKey(atoms) : key;
+    m_chargesSource = source;
+    float lo = 0.0f, hi = 0.0f;
+    double sum = 0.0;
+    for (float q : charges) {
+        lo = qMin(lo, q);
+        hi = qMax(hi, q);
+        sum += q;
+    }
+    QString text = tr("%1 charges %2: %3 to %4 e, sum %5 e")
+                       .arg(chargeSourceName(source), origin)
+                       .arg(lo, 0, 'f', 3).arg(hi, 0, 'f', 3).arg(sum, 0, 'f', 3);
+    if (source != int(m_moleculeView->chargeSource()))
+        text += tr(" (not the selected source)");
+    m_moleculeView->setChargeStatus(text);
 }

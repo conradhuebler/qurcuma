@@ -977,6 +977,33 @@ void MoleculeViewer::setNciResult(const nci::Result& result)
         emit nciSourceChanged(m_nciSource);
 }
 
+// Claude Generated 2026 - Wavefunction isosurfaces (MainWindow::requestSurfaces).
+void MoleculeViewer::setIsosurfaces(const QByteArray& verticesA, const QByteArray& indicesA,
+    const QVector3D& minA, const QVector3D& maxA, const QByteArray& verticesB,
+    const QByteArray& indicesB, const QVector3D& minB, const QVector3D& maxB)
+{
+    if (m_scene)
+        m_scene->setSurfaces(verticesA, indicesA, minA, maxA, verticesB, indicesB, minB, maxB);
+}
+
+void MoleculeViewer::clearIsosurfaces()
+{
+    if (m_scene)
+        m_scene->clearSurfaces();
+}
+
+void MoleculeViewer::setIsosurfacesShown(bool on)
+{
+    if (m_scene)
+        m_scene->setSurfaceShown(on);
+}
+
+void MoleculeViewer::setIsosurfaceStyle(const QColor& a, const QColor& b, float opacity)
+{
+    if (m_scene)
+        m_scene->setSurfaceStyle(a, b, opacity);
+}
+
 void MoleculeViewer::setAtomCharges(const QVector<float>& charges)
 {
     if (m_currentFrame < 0 || m_currentFrame >= m_trajectoryAtoms.size())
@@ -2295,6 +2322,22 @@ void MoleculeViewer::setRenderingMode(RenderingMode mode)
 void MoleculeViewer::setMaterialMode(MaterialMode mode) { m_materialMode = mode; }
 
 void MoleculeViewer::setGlowIntensity(float intensity) { m_glowIntensity = qBound(1.0f, intensity, 2.0f); }
+
+void MoleculeViewer::setChargeSource(ChargeSource source)
+{
+    if (m_chargeSource == source)
+        return;
+    m_chargeSource = source;
+    emit chargeSourceChanged(source);
+}
+
+void MoleculeViewer::setChargeStatus(const QString& text)
+{
+    if (m_chargeStatus == text)
+        return;
+    m_chargeStatus = text;
+    emit chargeStatusChanged(text);
+}
 
 void MoleculeViewer::setColorScheme(ColorScheme scheme)
 {

@@ -10,10 +10,12 @@
 #pragma once
 
 #include <QObject>
+#include <QQuick3DGeometry>
 
 class QQuick3DInstancing;
 class MirrorInstancing;
 class SceneController;
+class SurfaceGeometry;
 
 class XrSceneBridge : public QObject
 {
@@ -32,6 +34,9 @@ class XrSceneBridge : public QObject
     Q_PROPERTY(QQuick3DInstancing* nciInstancing READ nciInstancing CONSTANT)
     Q_PROPERTY(QQuick3DInstancing* cellInstancing READ cellInstancing CONSTANT)
     Q_PROPERTY(QQuick3DInstancing* selectionHaloInstancing READ selectionHaloInstancing CONSTANT)
+    // Claude Generated 2026 - wavefunction isosurfaces, copied from the controller's meshes
+    Q_PROPERTY(QQuick3DGeometry* surfaceGeometryA READ surfaceGeometryA CONSTANT)
+    Q_PROPERTY(QQuick3DGeometry* surfaceGeometryB READ surfaceGeometryB CONSTANT)
 
 public:
     /// Creates one mirror per instance table of @p scene; the mirrors are children of the bridge.
@@ -51,6 +56,8 @@ public:
     QQuick3DInstancing* nciInstancing() const;
     QQuick3DInstancing* cellInstancing() const;
     QQuick3DInstancing* selectionHaloInstancing() const;
+    QQuick3DGeometry* surfaceGeometryA() const;
+    QQuick3DGeometry* surfaceGeometryB() const;
 
 private:
     MirrorInstancing* mirror(QQuick3DInstancing* source);
@@ -69,4 +76,6 @@ private:
     MirrorInstancing* m_nciLines = nullptr;
     MirrorInstancing* m_cellLines = nullptr;
     MirrorInstancing* m_selectionHalos = nullptr;
+    SurfaceGeometry* m_surfaceA = nullptr;
+    SurfaceGeometry* m_surfaceB = nullptr;
 };

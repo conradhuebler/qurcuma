@@ -5,6 +5,7 @@
 #include "atominstancing.h"
 #include "bondinstancing.h"
 #include "elementdata.h"
+#include "surfacegeometry.h"
 
 #include "src/core/elements.h"
 
@@ -141,6 +142,10 @@ SceneController::SceneController(QObject* parent)
     m_overlayAtoms->setParent(this);
     m_overlayBonds = new BondInstancing(nullptr);
     m_overlayBonds->setParent(this);
+    m_surfaceA = new SurfaceGeometry(nullptr);
+    m_surfaceA->setParent(this);
+    m_surfaceB = new SurfaceGeometry(nullptr);
+    m_surfaceB->setParent(this);
 
     // Claude Generated 2026 - Rebuild overlay labels whenever the structure changes
     // (load/reset/clear/clone). Live MD frames are handled in updatePositions();
@@ -153,6 +158,46 @@ QQuick3DInstancing* SceneController::overlayAtomInstancing() const { return m_ov
 QQuick3DInstancing* SceneController::overlayBondInstancing() const { return m_overlayBonds; }
 QQuick3DInstancing* SceneController::wallInstancing() const { return m_wallLines; }
 QQuick3DInstancing* SceneController::cellInstancing() const { return m_cellLines; }
+QQuick3DGeometry* SceneController::surfaceGeometryA() const { return m_surfaceA; }
+QQuick3DGeometry* SceneController::surfaceGeometryB() const { return m_surfaceB; }
+
+// Claude Generated 2026 - Wavefunction isosurfaces (meshes from wfn::extractIsosurface).
+void SceneController::setSurfaces(const QByteArray& verticesA, const QByteArray& indicesA,
+    const QVector3D& minA, const QVector3D& maxA, const QByteArray& verticesB,
+    const QByteArray& indicesB, const QVector3D& minB, const QVector3D& maxB)
+{
+    m_surfaceA->setMesh(verticesA, indicesA, minA, maxA);
+    m_surfaceB->setMesh(verticesB, indicesB, minB, maxB);
+    m_surfaceAPresent = !indicesA.isEmpty();
+    m_surfaceBPresent = !indicesB.isEmpty();
+    emit surfaceChanged();
+}
+
+void SceneController::clearSurfaces()
+{
+    m_surfaceA->clearMesh();
+    m_surfaceB->clearMesh();
+    if (!m_surfaceAPresent && !m_surfaceBPresent)
+        return;
+    m_surfaceAPresent = m_surfaceBPresent = false;
+    emit surfaceChanged();
+}
+
+void SceneController::setSurfaceShown(bool on)
+{
+    if (m_surfaceShown == on)
+        return;
+    m_surfaceShown = on;
+    emit surfaceChanged();
+}
+
+void SceneController::setSurfaceStyle(const QColor& a, const QColor& b, float opacity)
+{
+    m_surfaceColorA = a;
+    m_surfaceColorB = b;
+    m_surfaceOpacity = qBound(0.05f, opacity, 1.0f);
+    emit surfaceChanged();
+}
 QQuick3DInstancing* SceneController::wallPotShellsInstancing() const { return m_potShells; }
 QQuick3DInstancing* SceneController::wallForceShaftsInstancing() const { return m_wallForceShafts; }
 QQuick3DInstancing* SceneController::wallForceTipsInstancing() const { return m_wallForceTips; }

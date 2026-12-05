@@ -86,6 +86,13 @@ public:
         // in VisualizationSettings::colorScheme.
     };
 
+    // Claude Generated 2026 - Where the "By Charge" scheme takes its charges from. MainWindow
+    // computes them (ChargeWorker) or takes them from an opened wavefunction file.
+    enum class ChargeSource {
+        Eeq = 0,  // GFN-FF EEQ charges
+        Sqm = 1   // GFN2 Mulliken charges
+    };
+
     // Claude Generated 2026 - Per-atom text labels drawn as a 2D overlay.
     enum class AtomLabel {
         None,           // no labels
@@ -188,6 +195,12 @@ public:
 
     void setColorScheme(ColorScheme scheme);
     ColorScheme getColorScheme() const { return m_colorScheme; }
+    // Claude Generated 2026 - Charge source of "By Charge" and a one-line state ("EEQ charges,
+    // 12 ms", "computing ...") that the Display panel shows under its source selector.
+    void setChargeSource(ChargeSource source);
+    ChargeSource chargeSource() const { return m_chargeSource; }
+    void setChargeStatus(const QString& text);
+    QString chargeStatus() const { return m_chargeStatus; }
 
     // Claude Generated 2026 - Per-atom overlay labels (element/type/index).
     void setAtomLabelMode(AtomLabel mode);
@@ -579,6 +592,8 @@ signals:
     // surface the Display dock (the bar's "Display" button).
     void renderingModeChanged(MoleculeViewer::RenderingMode mode);
     void colorSchemeChanged(MoleculeViewer::ColorScheme scheme);
+    void chargeSourceChanged(MoleculeViewer::ChargeSource source);  // Claude Generated 2026
+    void chargeStatusChanged(const QString& text);                  // Claude Generated 2026
     /// Claude Generated 2026 - NCI overlay source changed via any path (panel,
     /// dock, menu, shortcut) so every UI mirror follows.
     void nciSourceChanged(int source);
@@ -722,6 +737,14 @@ public slots:
     /** Adopt a calculated result (GFN-FF / population) and draw it. */
     void setNciResult(const nci::Result& result);
     const nci::Result& getNciResult() const { return m_nciResult; }
+    /** Claude Generated 2026 - Wavefunction isosurfaces, forwarded to SceneController (meshes in
+     *  model-local Angstrom, layout of SurfaceGeometry; A = positive lobe or density, B = negative). */
+    void setIsosurfaces(const QByteArray& verticesA, const QByteArray& indicesA, const QVector3D& minA,
+        const QVector3D& maxA, const QByteArray& verticesB, const QByteArray& indicesB,
+        const QVector3D& minB, const QVector3D& maxB);
+    void clearIsosurfaces();
+    void setIsosurfacesShown(bool on);
+    void setIsosurfaceStyle(const QColor& a, const QColor& b, float opacity);
     /** Per-atom charges from a calculation, feeding the "By Charge" colour scheme. */
     void setAtomCharges(const QVector<float>& charges);
     /** Overlay colour of one interaction class (see nci::paletteEntries()). */
@@ -889,6 +912,8 @@ private:
     // Claude Generated - Visual settings state
     RenderingMode m_renderingMode = RenderingMode::BallAndStick;
     ColorScheme m_colorScheme = ColorScheme::CPK;
+    ChargeSource m_chargeSource = ChargeSource::Eeq;  // Claude Generated 2026
+    QString m_chargeStatus;                            // Claude Generated 2026
     MaterialMode m_materialMode = MaterialMode::Phong;
     float m_glowIntensity = 1.0f;
     float m_atomTransparency = 1.0f;

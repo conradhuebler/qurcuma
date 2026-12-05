@@ -2,6 +2,16 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - Wellenfunktion, Orbitale und Ladungsfärbung
+
+- **curcuma-Zustandsdatei (`-wf_save`, JSON/CBOR) wird gelesen**: `src/wavefunction/` liest Geometrie, Basis, MO-Energien, Besetzungen, Koeffizienten und Mulliken-Ladungen ohne curcuma-API; Datei > Open Wavefunction..., Dateiliste und `qurcuma state.json`. `docs/WP-wavefunction.md`
+- **Export geprüft**: C^T S C = 1 aus der Basis der Datei (analytisch) auf 1.2e-9 für 8 Dateien mit s-, p- und d-Schalen (GFN1/GFN2, Pt 5d); ∫ρ auf dem Gitter = Valenzelektronen auf 2e-6 relativ. Test `test_wavefunction`.
+- **Orbitale und Elektronendichte als Isoflächen**: marching tetrahedra, `SurfaceGeometry` in `MoleculeModels.qml` (Headset über `XrSceneBridge`), Rechnung auf eigenem Thread; Dock "Orbitals" mit MO-Liste, Isowert, Gitter, Farben, Deckkraft. Flächen verschwinden, wenn die gezeigte Struktur nicht mehr die der Datei ist.
+- **"By Charge" mit Quelle EEQ (GFN-FF) oder GFN2 (Mulliken)**: von curcuma im Prozess auf eigenem Thread gerechnet oder aus einer passenden Zustandsdatei; Farbskala und Zustandszeile im Display-Panel, Look > Colour Scheme > Charges From. Bei anderer Zusammensetzung werden die Ladungen verworfen.
+- **GUI headless geprüft** (kwin_wayland, Treiber per LD_PRELOAD, Koffein): Orbitale, Dichte, Entfernen bei geänderter Struktur und Rückkehr, EEQ- und GFN2-Ladungen (im Prozess gerechnet = Datei auf 3 Stellen). Nicht geprüft: Aussehen durch den Operator, Headset, große Strukturen.
+- **Veraltete Konstruktoren von `QDragEnterEvent`/`QDragMoveEvent`** in `MainWindow::forwardDockDragEvent` durch die mit `QPointF` ersetzt (Compiler-Warnung); Andocken per Ziehen danach nicht erneut ausprobiert.
+- **`external/curcuma` lokal auf `feature/wavefunction-restart` (`443df79f`)**, vorher `ec3acaf0`; die CI klont weiter curcuma `master`.
+
 ## Oktober 2026 - README und Docs
 
 - **README**: Abschnitte Remote Computing, Assistant and Scripts und VR; Requirements nennen die optionalen Qt-Module (WebSockets, Network, Quick 3D XR) und libssh mit ihren CMake-Schaltern; curcuma, CuteChart und CuteChat kommen per FetchContent, nicht als Submodul. Die Aussagen stammen aus `CMakeLists.txt` und den Docs, die GUI wurde dafür nicht gestartet.

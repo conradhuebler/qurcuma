@@ -10,6 +10,7 @@
 #include "core/moleculedata.h"  // moldata::Ellipsoid
 
 #include <QColor>
+#include <QQuick3DGeometry>
 #include <QHash>
 #include <QObject>
 #include <QPair>
@@ -23,6 +24,8 @@
 class AtomInstancing;
 class BondInstancing;
 class QQuick3DInstancing;
+class QQuick3DGeometry;
+class SurfaceGeometry;
 
 class SceneController : public QObject
 {
@@ -64,6 +67,15 @@ class SceneController : public QObject
     // lattice vectors span, under moleculeRoot like the wall (intrinsic coords).
     Q_PROPERTY(QQuick3DInstancing* cellInstancing READ cellInstancing CONSTANT)
     Q_PROPERTY(bool cellVisible READ cellVisible NOTIFY cellChanged)
+    // Claude Generated 2026 - Isosurfaces of a wavefunction (orbital lobes or electron density),
+    // model-local Angstrom like the cell. A = positive lobe or density, B = negative lobe.
+    Q_PROPERTY(QQuick3DGeometry* surfaceGeometryA READ surfaceGeometryA CONSTANT)
+    Q_PROPERTY(QQuick3DGeometry* surfaceGeometryB READ surfaceGeometryB CONSTANT)
+    Q_PROPERTY(bool surfaceAVisible READ surfaceAVisible NOTIFY surfaceChanged)
+    Q_PROPERTY(bool surfaceBVisible READ surfaceBVisible NOTIFY surfaceChanged)
+    Q_PROPERTY(QColor surfaceColorA READ surfaceColorA NOTIFY surfaceChanged)
+    Q_PROPERTY(QColor surfaceColorB READ surfaceColorB NOTIFY surfaceChanged)
+    Q_PROPERTY(float surfaceOpacity READ surfaceOpacity NOTIFY surfaceChanged)
     // Claude Generated 2026 - Non-covalent interaction overlay: dashed lines
     // between contact partners. Endpoints are in intrinsic atom coordinates (like
     // the wall), so the Model lives under moleculeRoot and rotates with the
@@ -210,6 +222,22 @@ public:
         const QVector3D& c, int na, int nb, int nc);
     void clearUnitCell();
     void setUnitCellShown(bool on);
+    /// Claude Generated 2026 - Wavefunction isosurfaces. Meshes are interleaved (x y z nx ny nz)
+    /// float vertices in model-local Angstrom plus uint32 index triples (wfn::Mesh); an empty
+    /// index array hides that surface. Colours and opacity apply to both.
+    QQuick3DGeometry* surfaceGeometryA() const;
+    QQuick3DGeometry* surfaceGeometryB() const;
+    bool surfaceAVisible() const { return m_surfaceShown && m_surfaceAPresent; }
+    bool surfaceBVisible() const { return m_surfaceShown && m_surfaceBPresent; }
+    QColor surfaceColorA() const { return m_surfaceColorA; }
+    QColor surfaceColorB() const { return m_surfaceColorB; }
+    float surfaceOpacity() const { return m_surfaceOpacity; }
+    void setSurfaces(const QByteArray& verticesA, const QByteArray& indicesA, const QVector3D& minA,
+        const QVector3D& maxA, const QByteArray& verticesB, const QByteArray& indicesB,
+        const QVector3D& minB, const QVector3D& maxB);
+    void clearSurfaces();
+    void setSurfaceShown(bool on);
+    void setSurfaceStyle(const QColor& a, const QColor& b, float opacity);
     /// Claude Generated 2026 - Thermal ellipsoids, one per atom in atom order
     /// (empty = none). Used only while their count matches the structure's.
     void setAtomEllipsoids(const QVector<moldata::Ellipsoid>& ellipsoids);
@@ -510,6 +538,7 @@ signals:
     void overlayChanged();
     void wallChanged();
     void cellChanged();
+    void surfaceChanged();   // Claude Generated 2026
     void nciChanged();
     void rubberBandChanged();
     void editHintChanged();
@@ -558,6 +587,15 @@ private:
     bool m_cellShown = true;
     QVector3D m_cellOrigin, m_cellA, m_cellB, m_cellC;
     int m_cellRepeats[3] = { 1, 1, 1 };
+    // Claude Generated 2026 - Wavefunction isosurfaces.
+    SurfaceGeometry* m_surfaceA = nullptr;
+    SurfaceGeometry* m_surfaceB = nullptr;
+    bool m_surfaceAPresent = false;
+    bool m_surfaceBPresent = false;
+    bool m_surfaceShown = true;
+    QColor m_surfaceColorA{ 40, 110, 230 };
+    QColor m_surfaceColorB{ 230, 80, 40 };
+    float m_surfaceOpacity = 0.75f;
     void rebuildCell();
     // Claude Generated 2026 - Thermal ellipsoids of a loaded cif.
     QVector<moldata::Ellipsoid> m_ellipsoids;

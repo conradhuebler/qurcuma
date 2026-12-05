@@ -255,6 +255,9 @@ set(SOURCES
     src/docks/scriptdock.cpp  # Claude Generated 2026 - script editor + run (not USE_LLM-gated)
     src/docks/ncidock.cpp  # Claude Generated 2026 - non-covalent interaction dock
     src/docks/celldock.cpp  # Claude Generated 2026 - cif unit cell + repeats dock
+    src/docks/orbitaldock.cpp  # Claude Generated 2026 - orbitals / density of a wavefunction file
+    src/wavefunctionworker.cpp  # Claude Generated 2026 - off-thread orbital grids + isosurfaces
+    src/chargeworker.cpp  # Claude Generated 2026 - EEQ / GFN2 charges for "By Charge"
     src/nciwidget.cpp  # Claude Generated 2026 - non-covalent interaction contact table
     src/ncianalysisworker.cpp  # Claude Generated 2026 - off-thread NCI analysis (GFN-FF/GFN2)
     src/imagecrop.cpp  # Claude Generated 2026 - image border-trim analysis (metadata-preserving)
@@ -270,6 +273,10 @@ set(SOURCES
     src/atominstancing.cpp  # Claude Generated 2026 - Quick3D renderer: atom instancing
     src/bondinstancing.cpp  # Claude Generated 2026 - Quick3D renderer: bond instancing
     src/scenecontroller.cpp  # Claude Generated 2026 - Quick3D renderer: scene view-model
+    src/surfacegeometry.cpp  # Claude Generated 2026 - isosurface meshes (orbitals, density)
+    src/wavefunction/wavefunction.cpp  # Claude Generated 2026 - curcuma state file reader
+    src/wavefunction/orbitalgrid.cpp  # Claude Generated 2026 - orbitals/density on a grid
+    src/wavefunction/isosurface.cpp  # Claude Generated 2026 - marching tetrahedra
     src/lesson.cpp  # Claude Generated 2026 - OER teaching scenarios (Lesson model + JSON)
     src/lessonstructuremodel.cpp  # Claude Generated 2026 - in-memory lesson structure list model
     src/lessoncontroller.cpp  # Claude Generated 2026 - WP T4 lesson feature controller
@@ -622,7 +629,7 @@ target_include_directories(test_nci PRIVATE
 # Fragment Decomposition Test - Claude Generated 2026
 # Needs Quick3D only because SceneController owns the instancing objects; no window
 # is created (offscreen platform is enough).
-add_executable(test_fragments tests/test_fragments.cpp src/scenecontroller.cpp
+add_executable(test_fragments tests/test_fragments.cpp src/scenecontroller.cpp src/surfacegeometry.cpp
     src/tableinstancing.cpp src/atominstancing.cpp src/bondinstancing.cpp src/elementdata.cpp
     src/ncianalysis.cpp src/forceinjector.cpp)
 target_link_libraries(test_fragments PRIVATE
@@ -647,7 +654,8 @@ target_include_directories(test_fragments PRIVATE
 # rebuild, one mirror per controller table, instance -> atom index mapping, and (offscreen OpenGL)
 # that a mirror in a second window re-renders after a source rebuild and only then, and that
 # src/qml/MoleculeModels.qml shows overlays switched on later with their parent's rotation.
-add_executable(test_instancing_mirror test_instancing_mirror.cpp src/scenecontroller.cpp
+add_executable(test_instancing_mirror test_instancing_mirror.cpp src/scenecontroller.cpp src/surfacegeometry.cpp
+    src/wavefunction/isosurface.cpp
     src/tableinstancing.cpp src/atominstancing.cpp src/bondinstancing.cpp src/xrscenebridge.cpp
     src/elementdata.cpp src/ncianalysis.cpp src/forceinjector.cpp)
 target_link_libraries(test_instancing_mirror PRIVATE
@@ -743,6 +751,19 @@ target_include_directories(test_measurements PRIVATE
 )
 add_test(NAME measurements COMMAND test_measurements)
 set_tests_properties(measurements PROPERTIES LABELS qurcuma)
+
+# Wavefunction state files (curcuma -wf_save) - Claude Generated 2026. Reader, analytic
+# C^T S C = 1 of the exported basis, grid norms/orthogonality/electron count, isosurfaces.
+# No curcuma code: the reader parses the file itself.
+add_executable(test_wavefunction tests/test_wavefunction.cpp src/wavefunction/wavefunction.cpp
+    src/wavefunction/orbitalgrid.cpp src/wavefunction/isosurface.cpp src/elementdata.cpp)
+target_link_libraries(test_wavefunction PRIVATE Qt6::Core Qt6::Gui)
+target_include_directories(test_wavefunction PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${curcuma_SOURCE_DIR})  # elementdata.cpp reads curcuma's element table (header only)
+target_compile_definitions(test_wavefunction PRIVATE
+    QURCUMA_WAVEFUNCTION_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/wavefunction")
+add_test(NAME wavefunction COMMAND test_wavefunction)
+set_tests_properties(wavefunction PROPERTIES LABELS qurcuma)
 
 # Selection-grammar test - Claude Generated 2026
 # Pins curcuma's FragString2Indicies: one-based, and Fn needs GetFragments() first.

@@ -14,6 +14,9 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QImage>
+#include <QPixmap>
+#include <QSignalBlocker>
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
@@ -141,6 +144,52 @@ void DisplayPanel::createStyleGroup(QVBoxLayout* mainLayout)
     connect(m_colorSchemeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
         this, &DisplayPanel::onColorSchemeChanged);
     f->addRow(tr("Colors:"), m_colorSchemeCombo);
+
+    // Claude Generated 2026 - Source of the charges for "By Charge", computed by curcuma for the
+    // structure shown (or read from an opened wavefunction file), and the colour scale. The rows
+    // are shown only with that scheme.
+    m_chargeSourceCombo = new QComboBox(this);
+    m_chargeSourceCombo->addItem(tr("EEQ (GFN-FF)"), int(MoleculeViewer::ChargeSource::Eeq));
+    m_chargeSourceCombo->addItem(tr("GFN2 (Mulliken)"), int(MoleculeViewer::ChargeSource::Sqm));
+    m_chargeSourceCombo->setToolTip(tr("EEQ: electronegativity equalisation charges of GFN-FF, fast. "
+                                       "GFN2: Mulliken charges of a GFN2-xTB calculation, taken from an "
+                                       "opened wavefunction file when it matches the structure. Both are "
+                                       "computed for the neutral structure shown."));
+    connect(m_chargeSourceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int i) {
+        if (m_viewer)
+            m_viewer->setChargeSource(static_cast<MoleculeViewer::ChargeSource>(m_chargeSourceCombo->itemData(i).toInt()));
+    });
+    f->addRow(tr("Charges:"), m_chargeSourceCombo);
+
+    // Scale as SceneController::schemeColor draws it: -1 blue, 0 white, +1 red, clamped beyond.
+    m_chargeLegend = new QWidget(this);
+    auto* legendRow = new QHBoxLayout(m_chargeLegend);
+    legendRow->setContentsMargins(0, 0, 0, 0);
+    QImage bar(160, 12, QImage::Format_RGB32);
+    for (int x = 0; x < bar.width(); ++x) {
+        const float q = -1.0f + 2.0f * x / float(bar.width() - 1);
+        const QColor c = q >= 0 ? QColor::fromRgbF(1.0f, 1.0f - q, 1.0f - q) : QColor::fromRgbF(1.0f + q, 1.0f + q, 1.0f);
+        for (int y = 0; y < bar.height(); ++y)
+            bar.setPixelColor(x, y, c);
+    }
+    auto* barLabel = new QLabel(m_chargeLegend);
+    barLabel->setPixmap(QPixmap::fromImage(bar));
+    barLabel->setToolTip(tr("Atomic charge in e: -1 or below blue, 0 white, +1 or above red."));
+    legendRow->addWidget(new QLabel(QStringLiteral("-1"), m_chargeLegend));
+    legendRow->addWidget(barLabel);
+    legendRow->addWidget(new QLabel(QStringLiteral("+1 e"), m_chargeLegend));
+    legendRow->addStretch();
+    f->addRow(QString(), m_chargeLegend);
+    m_chargeStatusLabel = new QLabel(this);
+    m_chargeStatusLabel->setWordWrap(true);
+    m_chargeStatusLabel->setEnabled(false);
+    f->addRow(QString(), m_chargeStatusLabel);
+    if (m_viewer) {
+        connect(m_viewer, &MoleculeViewer::chargeStatusChanged, m_chargeStatusLabel, &QLabel::setText);
+        connect(m_viewer, &MoleculeViewer::chargeSourceChanged, this, [this]() { updateChargeRows(); });
+        connect(m_viewer, &MoleculeViewer::colorSchemeChanged, this, [this]() { updateChargeRows(); });
+    }
+    updateChargeRows();
 
     m_atomScaleSpinBox = new QDoubleSpinBox(this);
     m_atomScaleSpinBox->setRange(0.1, 3.0);
@@ -828,6 +877,26 @@ void DisplayPanel::onRenderingModeChanged(int index)
 {
     if (m_viewer) m_viewer->setRenderingMode(static_cast<MoleculeViewer::RenderingMode>(m_renderingModeCombo->itemData(index).toInt()));
 }
+// Claude Generated 2026 - Charge rows follow the viewer: shown with "By Charge" only.
+void DisplayPanel::updateChargeRows()
+{
+    if (!m_chargeSourceCombo)
+        return;
+    const bool byCharge = m_viewer && m_viewer->getColorScheme() == MoleculeViewer::ColorScheme::ByCharge;
+    if (auto* form = qobject_cast<QFormLayout*>(m_colorSchemeCombo->parentWidget()->layout())) {
+        form->setRowVisible(m_chargeSourceCombo, byCharge);
+        form->setRowVisible(m_chargeLegend, byCharge);
+        form->setRowVisible(m_chargeStatusLabel, byCharge);
+    }
+    if (m_viewer) {
+        const QSignalBlocker block(m_chargeSourceCombo);
+        const int i = m_chargeSourceCombo->findData(int(m_viewer->chargeSource()));
+        if (i >= 0)
+            m_chargeSourceCombo->setCurrentIndex(i);
+        m_chargeStatusLabel->setText(m_viewer->chargeStatus());
+    }
+}
+
 void DisplayPanel::onColorSchemeChanged(int index)
 {
     if (m_viewer) m_viewer->setColorScheme(static_cast<MoleculeViewer::ColorScheme>(m_colorSchemeCombo->itemData(index).toInt()));

@@ -4,7 +4,11 @@ Open code tasks only, at most 3 lines each. Feature wishes: `docs/ROADMAP.md`. P
 
 ## Viewer / performance
 - Performance WP P1/P2/P5/P4 open: bond detection still O(N^2) on the GUI thread every MD step; then position-only instancing, adaptive GPU quality, NCI/collisions off-thread. `docs/WP-performance.md`
-- "By Charge" colouring: charges only arrive as a side product of the NCI analysis (current frame). Decide source: GFN-FF EEQ directly, or from calculation/files.
+- Wavefunction phase 2: start a GFN2 run with orbitals from inside qurcuma and hand the result to `MainWindow::showWavefunction()`; needs an `external/curcuma` with the state file (CI clones master). `docs/WP-wavefunction.md`
+- Orbital/density surfaces and the "By Charge" legend: look on screen and in the headset not confirmed by the operator; molecular charge is always 0 for the computed charges.
+
+- Accelerated wavefunction display: fast update on another orbital, another isovalue and structure changes (SCF `-gpu cuda` + warm start; grid/mesh on GPU, cache orbitals).
+  Today CPU threads, one cached field (a new isovalue re-meshes only, another orbital recomputes the grid); only caffeine timed (~20 ms), larger systems not.
 
 ## Simulation
 - Periodic container (`wallPotential` pbc) is a stopgap: no minimum image in the non-bonded terms, occupied target is reflected elastically. Curcuma side: `external/curcuma/docs/WP-PERIODIC-NONBONDED.md`.
