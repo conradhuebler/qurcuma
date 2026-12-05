@@ -1,0 +1,126 @@
+{
+  "format": "qurcuma-lesson",
+  "version": 1,
+  "meta": {
+    "title": "Hot dense gas mixtures",
+    "description": "Unphysically hot and dense gas boxes that show bond breaking and forming (GFN2). Runs of this size take minutes to hours: choose a computer under Compute on in the Simulation panel.",
+    "license": "CC-BY-4.0",
+    "language": "en",
+    "created": "",
+    "modified": "",
+    "qurcumaVersion": "",
+    "authors": [
+      {
+        "name": "",
+        "orcid": "",
+        "institution": "",
+        "email": ""
+      }
+    ],
+    "keywords": [
+      "reactive molecular dynamics",
+      "water-gas shift",
+      "GFN2"
+    ]
+  },
+  "structures": [
+    {
+      "name": "Soup of 45 atoms",
+      "role": "reaction",
+      "description": "4000 K, dense; CPU only. Source: reactions-soup45.json. free, unphysically hot (4000 K) and dense; CPU only (GPU SCF fails); docs/REACTION_MD_EXAMPLES.md",
+      "xyz": "45\nid=reactions-soup45 charge=0 spin=0 level=n/a source=constructed\nC     -2.005814    -2.871096    -0.498705\nH     -2.052540    -2.267037     0.398006\nH     -1.485946    -2.324865    -1.274932\nH     -1.475192    -3.790267    -0.287220\nH     -3.009577    -3.102216    -0.830672\nC      0.621368    -0.342070     3.763926\nH     -0.024546    -0.291436     4.630754\nH      0.408044     0.490258     3.105987\nH      1.655011    -0.295491     4.081059\nH      0.446965    -1.271610     3.237904\nC      1.589896     1.344710    -3.441588\nH      0.623488     1.372416    -3.927847\nH      2.088683     2.295678    -3.575874\nH      1.456637     1.153317    -2.384814\nH      2.190776     0.557431    -3.877816\nN      0.616773     3.079886    -1.528142\nH      1.114139     3.892513    -1.187454\nH     -0.155853     2.923679    -0.893676\nH      0.214266     3.337122    -2.420172\nN      1.223453    -1.988199    -2.191207\nH      1.021772    -2.682590    -2.898984\nH      0.788170    -1.126848    -2.495349\nH      0.739636    -2.278808    -1.351346\nN      1.708018     1.806383     1.262097\nH      2.372602     1.888833     0.503590\nH      1.802739     0.869410     1.632242\nH      2.015210     2.439641     1.989088\nO     -1.783002     1.956980     3.964452\nH     -1.863159     1.155933     3.446433\nH     -0.909003     2.289131     3.758914\nO      1.444570    -3.667238     2.309896\nH      2.156057    -3.040923     2.443916\nH      1.266037    -4.017846     3.182619\nO     -3.012726     1.161278    -2.658560\nH     -2.684702     0.642989    -1.923563\nH     -3.161676     2.032294    -2.290334\nO     -0.644481     0.736773    -2.419714\nH     -0.714328     0.157394    -1.660842\nH     -0.881831     0.185207    -3.165291\nH     -2.564440     1.415719     0.048364\nH     -3.024600     1.993841     0.104128\nH      3.945250    -1.789659     0.393601\nH      3.751878    -1.249017    -0.074795\nH     -2.891631    -1.760920     2.512302\nH     -2.916394    -1.020682     2.489621\n",
+      "sim": {
+        "mode": "md",
+        "method": "gfn2",
+        "charge": 0,
+        "spin": 0,
+        "timestep": 1.0,
+        "steps": 6000,
+        "temperature": 4000,
+        "thermostat": "csvr",
+        "thermostatCoupling": 50.0,
+        "writeTrajectory": true,
+        "wallEnabled": true,
+        "wallType": 1,
+        "wallPotential": 1,
+        "wallRadius": 6.5,
+        "wallTemp": 3000.0,
+        "wallBeta": 6.0,
+        "mdExtraParams": {
+          "seed": 1,
+          "electronic_temperature": 1500.0,
+          "scf_max_iterations": 500,
+          "geometry_abort_factor": 0
+        }
+      }
+    },
+    {
+      "name": "CO + H2O, 4000 K",
+      "role": "reaction",
+      "description": "3 CO + 3 H2O in a wall of radius 3.5 A. Source: reactions-wgs-gas.json. free: 3 CO + 3 H2O, 4000 K, wall R 3.5 logfermi; unphysically hot and dense",
+      "xyz": "15\nid=reactions-wgs-gas charge=0 spin=0 level=n/a source=constructed\nC 2.03996 -0.94192 -0.05397\nO 2.54788 -0.32929 0.74828\nC -0.82946 0.67800 -1.80446\nO -1.38541 -0.06663 -2.44739\nC -1.85167 -1.27090 0.41592\nO -0.75046 -1.34643 0.65787\nO 0.76356 2.04706 0.97596\nH -0.06144 2.53050 0.93005\nH 1.35039 2.51718 0.38345\nO 0.61391 -1.85014 -1.13328\nH 0.35760 -1.47227 -1.97469\nH 1.32107 -2.45832 -1.34889\nO -1.13924 0.70241 2.00747\nH -0.72337 0.65093 2.86820\nH -0.63824 0.09557 1.46231\n",
+      "sim": {
+        "mode": "md",
+        "method": "gfn2",
+        "charge": 0,
+        "spin": 0,
+        "timestep": 1.0,
+        "steps": 8000,
+        "temperature": 4000,
+        "thermostat": "csvr",
+        "thermostatCoupling": 10.0,
+        "writeTrajectory": true,
+        "wallEnabled": true,
+        "wallType": 1,
+        "wallPotential": 1,
+        "wallRadius": 3.5,
+        "wallTemp": 4000.0,
+        "mdExtraParams": {
+          "seed": 1,
+          "electronic_temperature": 1000.0,
+          "scf_max_iterations": 500,
+          "scf_damping": 0.15,
+          "geometry_abort_factor": 0
+        }
+      }
+    },
+    {
+      "name": "CO + H2O, compressing wall",
+      "role": "reaction",
+      "description": "The wall shrinks from 6.0 to 3.5 A. Source: reactions-wgs-gas-compress.json. as reactions-wgs-gas, wall radius 6.0 -> 3.5 A over 3000 steps (needs wall_radius_schedule, docs/WALL_RADIUS_SCHEDULE.md)",
+      "xyz": "15\nid=reactions-wgs-gas charge=0 spin=0 level=n/a source=constructed\nC 2.03996 -0.94192 -0.05397\nO 2.54788 -0.32929 0.74828\nC -0.82946 0.67800 -1.80446\nO -1.38541 -0.06663 -2.44739\nC -1.85167 -1.27090 0.41592\nO -0.75046 -1.34643 0.65787\nO 0.76356 2.04706 0.97596\nH -0.06144 2.53050 0.93005\nH 1.35039 2.51718 0.38345\nO 0.61391 -1.85014 -1.13328\nH 0.35760 -1.47227 -1.97469\nH 1.32107 -2.45832 -1.34889\nO -1.13924 0.70241 2.00747\nH -0.72337 0.65093 2.86820\nH -0.63824 0.09557 1.46231\n",
+      "sim": {
+        "mode": "md",
+        "method": "gfn2",
+        "charge": 0,
+        "spin": 0,
+        "timestep": 1.0,
+        "steps": 8000,
+        "temperature": 4000,
+        "thermostat": "csvr",
+        "thermostatCoupling": 10.0,
+        "writeTrajectory": true,
+        "wallEnabled": true,
+        "wallType": 1,
+        "wallPotential": 1,
+        "wallRadius": 6.0,
+        "wallTemp": 4000.0,
+        "mdExtraParams": {
+          "seed": 1,
+          "electronic_temperature": 1000.0,
+          "scf_max_iterations": 500,
+          "scf_damping": 0.15,
+          "geometry_abort_factor": 0,
+          "wall_radius_schedule": "3.5:steps:3000"
+        }
+      }
+    }
+  ],
+  "layout": {
+    "panels": [
+      "ProjectDock",
+      "SimulationDock",
+      "OutputViewDock"
+    ]
+  }
+}

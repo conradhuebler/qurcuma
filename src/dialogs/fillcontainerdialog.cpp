@@ -3,7 +3,12 @@
 
 #include "fillcontainerdialog.h"
 
+#include "moleculefileloader.h"
+
 #include <QCheckBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -34,9 +39,12 @@ FillContainerDialog::FillContainerDialog(const SimulationConfig& cfg, QWidget* p
     setWindowTitle(tr("Fill Container"));
     auto* outer = new QVBoxLayout(this);
 
-    auto* hint = new QLabel(tr("Place randomly oriented copies of molecules inside a container. "
-                               "Use this to set up a gas-phase reaction, for example nitrogen and "
-                               "hydrogen for ammonia synthesis."),
+    m_wallPotential = cfg.wallPotential;
+    auto* hint = new QLabel(tr("Place randomly oriented copies of molecules inside a container, "
+                               "for example nitrogen and hydrogen for ammonia synthesis, and "
+                               "optionally fill it up with a solvent to a target density. What "
+                               "does not fit at random is pushed into place, and molecules "
+                               "already in the scene move aside a little to make room."),
         this);
     hint->setWordWrap(true);
     outer->addWidget(hint);
@@ -66,6 +74,41 @@ FillContainerDialog::FillContainerDialog(const SimulationConfig& cfg, QWidget* p
     // A useful starting point rather than an empty table.
     addRow(QStringLiteral("N2"), 2);
     addRow(QStringLiteral("H2"), 6);
+
+    // ---- fill up to a density ----
+    auto* densityRow = new QHBoxLayout;
+    m_densityCheck = new QCheckBox(tr("Fill up with"), this);
+    m_densityCheck->setToolTip(tr("After the molecules above, add as many copies of this solvent "
+                                  "as bring the whole container content to the target density."));
+    m_solventCombo = new QComboBox(this);
+    const auto& lib = build::fragmentLibrary();
+    for (int i = 0; i < lib.size(); ++i) {
+        if (lib[i].liquidDensity > 0.0)
+            m_solventCombo->addItem(lib[i].name, i);
+    }
+    m_solventCombo->insertSeparator(m_solventCombo->count());
+    m_solventCombo->addItem(tr("From file…"), -2);
+    m_densitySpin = new QDoubleSpinBox(this);
+    m_densitySpin->setRange(0.01, 5.0);
+    m_densitySpin->setDecimals(3);
+    m_densitySpin->setSingleStep(0.01);
+    m_densitySpin->setSuffix(QStringLiteral(" g/cm³"));
+    m_densitySpin->setToolTip(tr("Density of everything in the container, the value the simulation "
+                                 "reports. A library solvent sets its liquid density at 25 °C."));
+    densityRow->addWidget(m_densityCheck);
+    densityRow->addWidget(m_solventCombo, 1);
+    densityRow->addWidget(new QLabel(tr("to"), this));
+    densityRow->addWidget(m_densitySpin);
+    outer->addLayout(densityRow);
+    const auto enableDensity = [this](bool on) {
+        m_solventCombo->setEnabled(on);
+        m_densitySpin->setEnabled(on);
+    };
+    connect(m_densityCheck, &QCheckBox::toggled, this, enableDensity);
+    connect(m_solventCombo, QOverload<int>::of(&QComboBox::activated), this,
+        &FillContainerDialog::onSolventChosen);
+    onSolventChosen(0);
+    enableDensity(false);
 
     // ---- container ----
     auto* form = new QFormLayout;
@@ -181,7 +224,7 @@ void FillContainerDialog::addRow(const QString& fragmentName, int count)
     m_table->setCellWidget(r, 0, combo);
 
     auto* spin = new QSpinBox(m_table);
-    spin->setRange(0, 500);
+    spin->setRange(0, 5000);
     spin->setValue(count);
     m_table->setCellWidget(r, 1, spin);
 }
@@ -211,8 +254,69 @@ build::Container FillContainerDialog::container() const
         float(m_boxSpin[2][0]->value()));
     c.max = QVector3D(float(m_boxSpin[0][1]->value()), float(m_boxSpin[1][1]->value()),
         float(m_boxSpin[2][1]->value()));
+    // A box that becomes a wrapping (pbc) wall is packed periodically.
+    c.periodic = c.kind == build::Container::Box && applyToWall() && m_wallPotential == 2;
     return c;
 }
+
+// Claude Generated 2026 - A library solvent brings its liquid density; "From file…"
+// reads the first frame of a structure file, whose density the user enters.
+void FillContainerDialog::onSolventChosen(int index)
+{
+    const int data = m_solventCombo->itemData(index).toInt();
+    if (data >= 0) {
+        const auto& lib = build::fragmentLibrary();
+        if (data < lib.size())
+            m_densitySpin->setValue(lib[data].liquidDensity);
+        m_solventIndex = index;
+        return;
+    }
+    if (data == -1) {
+        m_solventIndex = index;
+        return;  // the file already read
+    }
+    const QString path = QFileDialog::getOpenFileName(this, tr("Solvent molecule"), QString(),
+        tr("Structures (*.xyz *.pdb *.mol2 *.vtf);;All files (*)"));
+    const MoleculeFileLoader::Result loaded = path.isEmpty() ? MoleculeFileLoader::Result()
+                                                             : MoleculeFileLoader::load(path);
+    if (path.isEmpty() || !loaded.ok || loaded.frames.first().isEmpty()) {
+        if (!path.isEmpty())
+            QMessageBox::warning(this, tr("Solvent molecule"),
+                tr("No structure could be read from %1.").arg(QFileInfo(path).fileName()));
+        m_solventCombo->setCurrentIndex(m_solventIndex);  // back to the previous choice
+        return;
+    }
+    m_fileFragment = build::Fragment();
+    m_fileFragment.name = QFileInfo(path).completeBaseName();
+    m_fileFragment.atoms = loaded.frames.first();
+    if (!loaded.frameBonds.isEmpty())
+        m_fileFragment.bonds = loaded.frameBonds.first();
+    if (m_fileFragment.bonds.isEmpty())
+        m_fileFragment.bonds = build::templateBonds(m_fileFragment.atoms);
+    if (m_fileItem < 0) {
+        m_fileItem = m_solventCombo->count() - 1;
+        m_solventCombo->insertItem(m_fileItem, QString(), -1);
+    }
+    m_solventCombo->setItemText(m_fileItem, tr("%1 (file)").arg(m_fileFragment.name));
+    m_solventCombo->setCurrentIndex(m_fileItem);
+    m_solventIndex = m_fileItem;
+}
+
+bool FillContainerDialog::fillToDensity() const
+{
+    return m_densityCheck->isChecked() && fillMolecule();
+}
+
+const build::Fragment* FillContainerDialog::fillMolecule() const
+{
+    const int data = m_solventCombo->currentData().toInt();
+    if (data == -1)
+        return m_fileFragment.atoms.isEmpty() ? nullptr : &m_fileFragment;
+    const auto& lib = build::fragmentLibrary();
+    return (data >= 0 && data < lib.size()) ? &lib[data] : nullptr;
+}
+
+double FillContainerDialog::targetDensity() const { return m_densitySpin->value(); }
 
 float FillContainerDialog::minDistance() const { return float(m_minDistSpin->value()); }
 quint32 FillContainerDialog::seed() const { return quint32(m_seedSpin->value()); }

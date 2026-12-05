@@ -127,8 +127,13 @@ public:
     /// Append atoms+bonds to the current frame. startPlacement=true (merge from
     /// file/paste) switches to Edit mode so the new atoms can be dragged into
     /// place; the builder passes false to stay in Build mode. Claude Generated 2026.
+    /// @p existingPositions, when it has one entry per atom already in the frame,
+    /// moves those atoms first (a container fill whose neighbours gave way), in the
+    /// same undo step. @p bondsComplete: @p bonds is the whole bond list even when
+    /// empty (a fill of single atoms), so no bonds are detected across the new atoms.
     void appendMolecule(const QVector<Atom>& atoms, const QVector<Bond>& bonds,
-        bool startPlacement = true);
+        bool startPlacement = true, const QVector<QVector3D>& existingPositions = {},
+        bool bondsComplete = false);
 
     /// Per-structure overlay descriptor for setOverlayWorkspace() (RMSD workspace). Claude Generated 2026.
     struct OverlaySpec {

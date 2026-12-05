@@ -56,4 +56,13 @@
         <file>src/shaders/bond_instanced.vert</file>
         <file>src/shaders/bond_instanced.frag</file>
     </qresource>
+
+    <!-- Claude Generated 2026 - example lessons offered in File > Lesson > Example Lessons -->
+    <qresource prefix="/lessons">
+        <file alias="ammonia.qlesson.json">lessons/ammonia.qlesson.json</file>
+        <file alias="doebereiner.qlesson.json">lessons/doebereiner.qlesson.json</file>
+        <file alias="h2-on-platinum.qlesson.json">lessons/h2-on-platinum.qlesson.json</file>
+        <file alias="haber-bosch.qlesson.json">lessons/haber-bosch.qlesson.json</file>
+        <file alias="hot-gas.qlesson.json">lessons/hot-gas.qlesson.json</file>
+    </qresource>
 </RCC>

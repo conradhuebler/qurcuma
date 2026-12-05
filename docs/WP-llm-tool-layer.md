@@ -471,14 +471,19 @@ darf, aber nicht messen kann, ob es getroffen hat, rät. Die Schleife lautet
    Injektion, kein Potential. Deklarative, im Controller stehende und zur Laufzeit änderbare
    externe Potentiale sind als **WP8** in `external/curcuma/docs/TOOL_API_WP.md` beschrieben.
 
-8. **Solvatation.** `fill_container` packt jetzt Kopien einer Bibliotheksmolekel um die
-   Struktur — brauchbar für eine **Mikrosolvatationsschale** (ein paar Dutzend explizite
-   Wasser um eine Bindungstasche) und für Gasphasen-Szenen. Eine **Wasserbox im Sinne einer
-   Solvatationsrechnung ist es nicht**, und das ist keine Beschriftungsfrage:
+8. **Solvatation.** `fill_container` packt Kopien einer Bibliotheksmolekel (oder eines
+   Moleküls aus einer Datei) um die Struktur, auf Wunsch bis zu einer Zieldichte. Brauchbar
+   für eine **Mikrosolvatationsschale**, für Gasphasen-Szenen und für eine dichte Box in
+   einer Wand. Eine **Wasserbox im Sinne einer Solvatationsrechnung ist es nicht**, und das
+   ist keine Beschriftungsfrage:
 
-   - Die Zufallspackung mit Mindestabstand erreicht die Flüssigkeitsdichte nicht. Eine echte
-     Box entsteht aus einer vorequilibrierten Wasserzelle, die repliziert und um die
-     Solut-Überlappungen bereinigt wird.
+   - Die Dichte selbst ist erreichbar: Was das zufällige Einsetzen nicht unterbringt, schiebt
+     eine Starrkörper-Relaxation mit Packmols Überlappungsfunktion zurecht (`scenefiller`).
+     Gemessen mit Wasser, Benzol und Cyclohexan in 20- und 30-Å-Würfeln, mit Wand und
+     periodisch, Mindestabstand 2,0 und 2,2 Å (24 Fälle, je ein Seed): alle Kopien platziert,
+     kleinster Abstand höchstens 0,01 Å unter dem Mindestabstand, 28 ms bis 1,8 s (Release-Flags -O2). Die
+     Anordnung bleibt aber eine Zufallspackung ohne die Nahordnung einer Flüssigkeit
+     (H-Brücken-Netz), anders als eine replizierte, vorequilibrierte Wasserzelle.
    - **Es gibt keine periodischen Randbedingungen in den Nichtbindungstermen.** curcumas
      `wall_potential=pbc` setzt ein austretendes Molekül auf der Gegenseite wieder ein, aber
      ohne Minimum-Image werden Wechselwirkungen über die Grenze nicht fortgesetzt
@@ -518,6 +523,7 @@ dazu, die im Plan keine eigene Nummer hatten:
 | `add_atoms`, `add_fragment`, `add_hydrogens`, `delete_atoms`, `list_fragments` | Struktur ändern; alle `Mutate`, alle über den Snapshot-Stapel rücknehmbar | `b17935b` |
 | `clear_scene`; `delete_atoms` auch per Auswahlausdruck (`selection`) | Szene samt Container-Wand in einem Aufruf leeren (über `MoleculeViewer::newScene()`, ohne Dialog und Build-Modus); vorher löschte das Modell per Indexliste 50 von ~3400 Atomen und meldete die Szene als leer | — |
 | `fill_container` `keep_container` | in den bestehenden Container packen, statt die Box jedes Mal neu um alles Vorhandene zu legen (die Dichte stieg so nie); die Antwort nennt Volumen und Dichte der aktuellen Szene | — |
+| `fill_container` `density`, `box_edge`, `molecule_file`, `move_existing` | bis zu einer Zieldichte füllen (ganzer Containerinhalt, wie die MD sie meldet; ohne Anzahl und Dichte füllt ein Lösungsmittel bis zu seiner Flüssigdichte bei 25 °C); Anzahl + Dichte ergeben einen Würfel; ein gesetzter Container ist die Vorgabe, und schon vorhandene Moleküle weichen als starre Körper aus („noch ein Wasser“ in der vollen Box); bei pbc-Wand periodisch gepackt; `list_fragments` nennt die Flüssigdichten | — |
 | `run_single_point` **mit Auswahl** | Wechselwirkungsenergie als drei Aufrufe (ganz, `F1`, `F2`); `severedBondCount()` meldet geschnittene Bindungen | `25fd722` |
 | `merge_structure`, `save_structure` | zweites Molekül dazuladen, Struktur oder Auswahl als xyz schreiben | `3646ac0` |
 | `merge_structure` `cif_content`, `disorder_group` | CIF als Zelle (Vorgabe) oder asymmetrische Einheit, eine Disorder-Gruppe (Vorgabe: höchste Besetzung) oder alle; Antwort nennt Lagen, Operationen, Atome/Zelle, Gruppen | — |

@@ -38,6 +38,8 @@ struct EditToolContext {
     std::function<bool(ToolContainer*)> containerWall;
     /// Switch the wall off. May be unset.
     std::function<bool(QString*)> clearContainerWall;
+    /// Where fill_container resolves a relative molecule_file. May be unset.
+    std::function<QString()> workingDirectory;
 };
 
 /// Register the structure-editing tools. Returns how many.

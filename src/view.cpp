@@ -1674,7 +1674,7 @@ void MoleculeViewer::addMolecule(const QVector<Atom>& atoms, const QVector<Bond>
 // Claude Generated 2026 - Merge a molecule into the current scene (single-frame only):
 // append atoms/bonds, select the new atoms, and start placement without a camera jump.
 void MoleculeViewer::appendMolecule(const QVector<Atom>& newAtoms, const QVector<Bond>& newBonds,
-    bool startPlacement)
+    bool startPlacement, const QVector<QVector3D>& existingPositions, bool bondsComplete)
 {
     if (newAtoms.isEmpty())
         return;
@@ -1685,7 +1685,7 @@ void MoleculeViewer::appendMolecule(const QVector<Atom>& newAtoms, const QVector
         // otherwise avoids on an empty scene (the builder deliberately seeds its
         // first atom around it). Filling a container into an empty scene was the
         // one caller that still went that way. Claude Generated 2026.
-        const QVector<Bond> bonds = newBonds.isEmpty() ? detectBonds(newAtoms) : newBonds;
+        const QVector<Bond> bonds = (newBonds.isEmpty() && !bondsComplete) ? detectBonds(newAtoms) : newBonds;
         setTrajectoryData({ newAtoms }, { bonds });
         return;
     }
@@ -1695,10 +1695,14 @@ void MoleculeViewer::appendMolecule(const QVector<Atom>& newAtoms, const QVector
     }
     emit editSnapshotRequested(tr("Before add molecule"));  // pre-merge state for undo
     QVector<Atom>& atoms = m_trajectoryAtoms[m_currentFrame];
+    if (existingPositions.size() == atoms.size()) {
+        for (int i = 0; i < atoms.size(); ++i)
+            atoms[i].position = existingPositions[i];
+    }
     const int base = atoms.size();
     atoms += newAtoms;
 
-    const QVector<Bond> appended = newBonds.isEmpty() ? detectBonds(newAtoms) : newBonds;
+    const QVector<Bond> appended = (newBonds.isEmpty() && !bondsComplete) ? detectBonds(newAtoms) : newBonds;
     if (m_currentFrame >= m_trajectoryBonds.size())
         m_trajectoryBonds.resize(m_currentFrame + 1);
     for (const Bond& b : appended)

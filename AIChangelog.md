@@ -2,6 +2,16 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - Lösungsmittelboxen mit Zieldichte
+
+- **Füllen bis zur Zieldichte** (Structure ▸ Fill Container…, LLM `fill_container`): die Dichte bezieht sich auf den ganzen Containerinhalt, dieselbe Zahl, die die MD meldet. Was zufällig nicht hineinpasst, schiebt eine Starrkörper-Relaxation (Packmols Überlappungsfunktion) zurecht; so erreichen auch Benzol und Cyclohexan ihre Flüssigdichte, die das zufällige Einsetzen allein nur zu 50–80 % schaffte.
+- **Nachfüllen ohne wachsende Box**: `fill_container` packt standardmäßig in den gesetzten Container; schon vorhandene Moleküle weichen als starre Körper aus, das größte (das Solut) bleibt stehen. Anzahl + Dichte ergeben einen Würfel; eine neue Box wird bei einer Dichtefüllung zur Wand, bei pbc wird periodisch gepackt.
+- **Lösungsmittel**: Methanol, Ethanol, Acetonitril, Aceton, DMSO, Chloroform, Dichlormethan, THF und Toluol neu in der Bibliothek (Kategorie Solvents, mit Wasser, Benzol, Cyclohexan), jeweils mit Flüssigdichte bei 25 °C; `list_fragments` nennt sie. Ein Molekül aus einer Datei geht ebenfalls (Dialog „From file…“, Tool `molecule_file`).
+
+## Dezember 2026 - Beispiel-Lessons
+
+- **File ▸ Lesson ▸ Example Lessons** (🤖, gebaut, in der GUI nicht geprüft): Ammoniak, Haber-Bosch, Döbereiner, H2 auf Platin, heiße Gasmischungen.
+
 ## Dezember 2026 - Calculation-Panel neu geordnet: What / How / Do
 
 - **Drei Zeilen von oben nach unten**, je mit eigenem "Advanced": What (Aufgabe + Hauptparameter: Opt Solver, MD Thermometer + Schritte, SP eine Zeile, was sie liefert), How (Methode, Ladung, ungepaarte Elektronen), Do (▶ ⏸ ⏭ ■ "on" Rechner); darunter Zustand, Status und Ergebnisse. Zuordnung jedes alten Elements: `docs/WP-compute-unification.md` Abschnitt 7.
@@ -48,6 +58,13 @@ Newest first; one line per fact. Entries from August 2026 and earlier: [docs/cha
 
 ## Oktober 2026 - README und Docs
 
+- **`analyze_trajectory` quantities `rdf` and `sasa`**: radial distribution function (two groups, element filters, orthorhombic cell) and Shrake-Rupley solvent-accessible surface via curcuma `-trajprops`; `analysis.rdf` and `analysis.wasa` are available in the capability list. Builds, `test_setupcheck` passes; not driven in the GUI or by a model; literature references unchecked (curcuma TODO.md); needs curcuma `feature/rdf-sasa` ([WP-min2015-reproduction](docs/WP-min2015-reproduction.md))
+- **Capability `md.hbond_log`** (partial): curcuma `-md -hb_log_frequency N` logs hydrogen bonds by GFN-FF triple energy during MD, opt-in; not reachable from `run_simulation` or the Simulation dock. Listed in `list_capabilities`; needs curcuma `feature/md-hbond-log` ([WP-min2015-reproduction](docs/WP-min2015-reproduction.md))
+- **`analyze_trajectory` hbonds with `hb_criterion energy`**: counts GFN-FF hydrogen-bond triples below an energy limit (kJ/mol) and writes a triple-energy histogram for calibrating it; parameters `hb_energy_limit`, `hb_hist_*`, `charge`, `threads`. Builds, `test_setupcheck` passes; not driven in the GUI or by a model; needs curcuma `feature/hbond-energy-criterion` ([WP-min2015-reproduction](docs/WP-min2015-reproduction.md))
+- **`analyze_trajectory` quantity `hbonds`**: geometric hydrogen bonds between two groups or inside one, limits and elements adjustable, via curcuma `-trajprops`; `analysis.hbonds` is available in the capability list. Builds, `test_setupcheck` passes; not driven in the GUI or by a model; needs curcuma `feature/trajectory-props` ([WP-min2015-reproduction](docs/WP-min2015-reproduction.md))
+- **Tool `analyze_trajectory`**: radius of gyration of a selection over a trajectory file as a background job, via curcuma `-trajprops` (streaming, block error); `trajprops` is a job command in `CurcumaJob`. Builds, `test_setupcheck` updated (Rg now available); not driven in the GUI or by a model, needs curcuma `feature/trajectory-props` ([WP-min2015-reproduction](docs/WP-min2015-reproduction.md))
+- **Protocol tools `list_capabilities`, `check_protocol`, `save_protocol`, `protocol_stage`**: a published MD setup as JSON is checked stage by stage against one capability list (`src/llm/setupcheck.cpp`; ready / blocked with reason and work package / invalid); progress goes to `status.json` in the project folder. `test_setupcheck` (31 checks incl. that every listed code location exists, Min 2015 written out); tools not yet driven by a model or in the GUI ([WP-min2015-reproduction](docs/WP-min2015-reproduction.md))
+- **Tool `add_counterions`**: replaces solvent molecules by monovalent ions to a target charge via curcuma `ionize()` (`src/llm/tools_edit.cpp`); the charge is passed by the caller, a pbc wall supplies the cell. Builds; not driven in the GUI or by a model, needs curcuma `feature/ions` ([WP-min2015-reproduction](docs/WP-min2015-reproduction.md))
 - **README**: Abschnitte Remote Computing, Assistant and Scripts und VR; Requirements nennen die optionalen Qt-Module (WebSockets, Network, Quick 3D XR) und libssh mit ihren CMake-Schaltern; curcuma, CuteChart und CuteChat kommen per FetchContent, nicht als Submodul. Die Aussagen stammen aus `CMakeLists.txt` und den Docs, die GUI wurde dafür nicht gestartet.
 - **`docs/WP-remote-compute-vr.md`**: `USE_SFTP` ist standardmäßig AN (stand als AUS im Text).
 

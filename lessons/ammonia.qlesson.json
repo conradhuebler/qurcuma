@@ -1,0 +1,61 @@
+{
+  "format": "qurcuma-lesson",
+  "version": 1,
+  "meta": {
+    "title": "Ammonia: optimisation and dynamics",
+    "description": "The same small calculation runs on this machine and on a computer reached over ssh. Pick the computer in the Simulation panel under Compute on (Add computer... saves one), start the run, and compare the results with the local run.",
+    "license": "CC-BY-4.0",
+    "language": "en",
+    "created": "",
+    "modified": "",
+    "qurcumaVersion": "",
+    "authors": [
+      {
+        "name": "",
+        "orcid": "",
+        "institution": "",
+        "email": ""
+      }
+    ],
+    "keywords": [
+      "ammonia",
+      "molecular dynamics",
+      "geometry optimisation",
+      "GFN-FF"
+    ]
+  },
+  "structures": [
+    {
+      "name": "Ammonia C3v",
+      "role": "start",
+      "description": "Ammonia in C3v symmetry (r(NH) 1.012 A, HNH 106.7 deg). Optimise it with GFN-FF, first with Compute on set to this computer, then to the remote one. The final geometries agree.",
+      "xyz": "4\nAmmonia C3v, r(NH)=1.012 Å, ang(HNH)=106.7°\nN  0.000000  0.000000  0.000000\nH  0.937679  0.000000 -0.380211\nH -0.468840  0.812113 -0.380211\nH -0.468840 -0.812113 -0.380211\n",
+      "sim": {
+        "mode": "opt",
+        "method": "gfnff",
+        "writeTrajectory": true
+      }
+    },
+    {
+      "name": "Ammonia, distorted",
+      "role": "start",
+      "description": "A distorted start geometry. Run molecular dynamics at 300 K on the remote computer and watch the umbrella (inversion) motion; the trajectory arrives while the run goes on.",
+      "xyz": "4\n\nN   0.000000   0.000000   0.116671\nH   0.000000   0.934724  -0.272232\nH   0.809495  -0.467362  -0.272232\nH  -0.809495  -0.467362  -0.272232\n",
+      "sim": {
+        "mode": "md",
+        "method": "gfnff",
+        "writeTrajectory": true,
+        "temperature": 300.0,
+        "steps": 5000,
+        "timestep": 0.5
+      }
+    }
+  ],
+  "layout": {
+    "panels": [
+      "ProjectDock",
+      "SimulationDock",
+      "OutputViewDock"
+    ]
+  }
+}

@@ -6,11 +6,15 @@
 
 #include "atomselection.h"
 #include <cutechat/toolregistry.h>
+#include <src/capabilities/ionize.h>
 #include "fragmentlibrary.h"
 #include "moleculebridge.h"
+#include "moleculefileloader.h"
 #include "scenefiller.h"
+#include "tools_files.h"  // resolveToolPath
 #include "view.h"
 
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 
@@ -92,6 +96,7 @@ int registerEditTools(ToolRegistry& registry, const EditToolContext& context)
     const auto setContainerWall = context.setContainerWall;
     const auto containerWall = context.containerWall;
     const auto clearContainerWall = context.clearContainerWall;
+    const auto workingDirectory = context.workingDirectory;
     if (!viewer)
         return 0;
     int added = 0;
@@ -104,7 +109,8 @@ int registerEditTools(ToolRegistry& registry, const EditToolContext& context)
     {
         ToolSpec spec = base(QStringLiteral("list_fragments"),
             QStringLiteral("The built-in fragments that add_fragment can insert, with their "
-                           "category and whether they attach to an existing atom."),
+                           "category, whether they attach to an existing atom, and for solvents "
+                           "the liquid density at 25 C (g/cm^3) that fill_container fills to."),
             ToolEffect::Read, R"JSON({"type":"object"})JSON");
         spec.affinity = ToolAffinity::Any;
         spec.handler = [](const QJsonObject&) {
@@ -117,6 +123,9 @@ int registerEditTools(ToolRegistry& registry, const EditToolContext& context)
                 // A substituent carries an open valence and needs a target atom;
                 // a standalone molecule is dropped in as it is.
                 entry.insert(QStringLiteral("substituent"), fragment.attachAtom >= 0);
+                // What fill_container fills to when it gets neither count nor density.
+                if (fragment.liquidDensity > 0.0)
+                    entry.insert(QStringLiteral("liquid_density"), fragment.liquidDensity);
                 list.append(entry);
             }
             QJsonObject data;
@@ -457,49 +466,66 @@ int registerEditTools(ToolRegistry& registry, const EditToolContext& context)
 
     // --- fill_container -----------------------------------------------------
     //
-    // What this is, and is not, matters enough to say twice. It packs randomly
-    // oriented copies into a volume with a minimum separation. That is a scene
-    // setup -- a gas-phase mixture, or a handful of explicit waters around a
-    // binding site -- and it is NOT a solvation box: the packing does not reach
-    // liquid density, there are no periodic boundaries in the non-bonded terms
-    // (see curcuma's WP-PERIODIC-NONBONDED), and nothing here equilibrates it.
+    // Packs randomly oriented copies into a volume with a minimum separation; what
+    // random insertion cannot place is squeezed in by a rigid-body relaxation
+    // (scenefiller.h), so a box reaches liquid density. What it still is NOT: an
+    // equilibrated liquid, and periodic in the energy. curcuma's pbc wall only
+    // puts a molecule that leaves back in; the force field has no minimum image
+    // (curcuma's WP-PERIODIC-NONBONDED). Claude Generated 2026.
     {
         QJsonArray enumeration;
-        for (const build::Fragment& fragment : build::fragmentLibrary())
-            enumeration.append(fragment.name);
+        for (const build::Fragment& fragment : build::fragmentLibrary()) {
+            if (fragment.attachAtom < 0)
+                enumeration.append(fragment.name);
+        }
 
         ToolSpec spec = base(QStringLiteral("fill_container"),
             QStringLiteral(
-                "Pack copies of a library molecule around what is loaded, at random positions "
-                "and orientations, keeping a minimum distance to everything already there. "
-                "Use it for a microsolvation shell (a few dozen explicit waters around a site) "
-                "or a gas-phase mixture. It is NOT a solvation box: the packing does not reach "
-                "liquid density, there are no periodic boundaries, and it is not equilibrated -- "
-                "optimise afterwards before drawing anything from it."),
+                "Pack copies of a molecule into a container at random positions and "
+                "orientations, keeping a minimum distance between molecules; what does not fit "
+                "at random is squeezed in by a rigid-body relaxation, so liquid densities are "
+                "reached. The amount: a count, a target density (g/cm^3 of everything in the "
+                "container, the number the simulation reports), or neither for a solvent, which "
+                "then fills to its liquid density at 25 C (list_fragments shows it). Count and "
+                "density together size a new cube. The volume: the simulation's current "
+                "container when one is set (it keeps its size; neighbours give way, so 'add one "
+                "more water' works in a full box), otherwise a box around the structure plus "
+                "padding, box_edge, or a sphere. A new container becomes the simulation's wall "
+                "for a density fill. The result is a random packing, not an equilibrated liquid, "
+                "and the force field has no periodic images (a pbc wall only puts leaving "
+                "molecules back in): optimise and run it before reading anything out of it."),
             ToolEffect::Mutate, R"JSON({
               "type": "object",
               "properties": {
-                "molecule":     { "type": "string" },
-                "count":        { "type": "integer", "minimum": 1, "maximum": 2000,
-                                  "description": "how many copies to attempt" },
+                "molecule":     { "type": "string",
+                                  "description": "library molecule; or give molecule_file" },
+                "molecule_file": { "type": "string",
+                                  "description": "structure file whose first frame is the molecule to pack (relative = working directory); a density or count is then required" },
+                "count":        { "type": "integer", "minimum": 1, "maximum": 5000,
+                                  "description": "how many copies" },
+                "density":      { "type": "number", "minimum": 0.01, "maximum": 5,
+                                  "description": "target density of the whole container content in g/cm^3; the copy count follows from the volume" },
                 "shape":        { "type": "string", "enum": ["box", "sphere"],
-                                  "description": "default box, wrapped around the structure" },
+                                  "description": "shape of a new container; default box around the structure" },
                 "padding":      { "type": "number", "minimum": 0, "maximum": 50,
-                                  "description": "Angstrom added around the structure's own extent (default 6)" },
+                                  "description": "new box: Angstrom added around the structure's own extent (default 6)" },
+                "box_edge":     { "type": "number", "minimum": 3, "maximum": 200,
+                                  "description": "new cubic box of this edge in Angstrom, centred on the structure" },
                 "radius":       { "type": "number", "minimum": 1, "maximum": 200,
-                                  "description": "sphere radius about the origin; overrides padding" },
+                                  "description": "new sphere of this radius about the origin" },
+                "keep_container": { "type": "boolean",
+                                  "description": "fill the simulation's current container (default: yes when one is set and no new volume is given)" },
                 "min_distance": { "type": "number", "minimum": 1, "maximum": 10,
-                                  "description": "closest approach allowed, in Angstrom (default 2.2)" },
+                                  "description": "closest approach between atoms of different molecules, Angstrom (default 2.2)" },
+                "move_existing": { "type": "boolean",
+                                  "description": "molecules already there may shift and turn a little to make room; the largest never moves (default true)" },
                 "seed":         { "type": "integer", "minimum": 0,
                                   "description": "0 draws fresh each time; anything else repeats exactly" },
-                "keep_container": { "type": "boolean",
-                                  "description": "pack into the simulation's current container instead of sizing a new box around the structure. The container keeps its size, so adding molecules raises the density; shape, padding and radius are ignored. Needs a container, e.g. from an earlier call with set_wall (default false)" },
                 "set_wall":     { "type": "boolean",
-                                  "description": "make the packed volume the simulation's container, so a run afterwards is held in it (default false)" },
+                                  "description": "make a new container the simulation's wall (default: true for a density fill, false otherwise)" },
                 "wall_potential": { "type": "string", "enum": ["harmonic", "logfermi", "pbc"],
-                                  "description": "with set_wall: how the container acts. pbc puts a molecule that leaves back in on the opposite side and does no work on it; the other two push it back. Default pbc" }
-              },
-              "required": ["molecule", "count"]
+                                  "description": "with set_wall: how the container acts. pbc puts a molecule that leaves back in on the opposite side and does no work on it, and the box is packed periodically; the other two push it back. Default pbc" }
+              }
             })JSON");
         {
             QJsonObject properties = spec.paramSchema.value(QStringLiteral("properties")).toObject();
@@ -509,39 +535,123 @@ int registerEditTools(ToolRegistry& registry, const EditToolContext& context)
             spec.paramSchema.insert(QStringLiteral("properties"), properties);
         }
 
-        spec.handler = [viewer, setContainerWall, containerWall](const QJsonObject& args) {
+        spec.handler = [viewer, setContainerWall, containerWall, workingDirectory](const QJsonObject& args) {
             const ToolResult blocked = refusedIfNotEditable(viewer);
             if (!blocked.ok)
                 return blocked;
 
+            // --- What to pack ---------------------------------------------------
             const QString wanted = args.value(QStringLiteral("molecule")).toString();
+            const QString file = args.value(QStringLiteral("molecule_file")).toString();
+            if (wanted.isEmpty() == file.isEmpty())
+                return ToolResult::failure(QStringLiteral("give exactly one of molecule and molecule_file"));
+            build::Fragment fromFile;
             const build::Fragment* found = nullptr;
-            for (const build::Fragment& fragment : build::fragmentLibrary()) {
-                if (fragment.name == wanted)
-                    found = &fragment;
+            if (!wanted.isEmpty()) {
+                for (const build::Fragment& fragment : build::fragmentLibrary()) {
+                    if (fragment.name == wanted)
+                        found = &fragment;
+                }
+                if (!found)
+                    return ToolResult::failure(QStringLiteral("no molecule called \"%1\"").arg(wanted));
+                if (found->attachAtom >= 0) {
+                    return ToolResult::failure(QStringLiteral(
+                        "\"%1\" is a substituent with an open valence, not a free molecule; "
+                        "packing copies of it would leave dangling bonds").arg(wanted));
+                }
+            } else {
+                const QString path = resolveToolPath(file, workingDirectory);
+                const MoleculeFileLoader::Result loaded = MoleculeFileLoader::load(path);
+                if (!loaded.ok || loaded.frames.isEmpty() || loaded.frames.first().isEmpty()) {
+                    return ToolResult::failure(QStringLiteral("could not read a structure from %1%2")
+                            .arg(path, loaded.error.isEmpty() ? QString() : QStringLiteral(": ") + loaded.error));
+                }
+                fromFile.name = QFileInfo(path).completeBaseName();
+                fromFile.category = QStringLiteral("File");
+                fromFile.atoms = loaded.frames.first();
+                // Bonds from the file, else from distances within the one molecule; the
+                // copies go to the viewer as a complete list (no detection across copies).
+                fromFile.bonds = loaded.frameBonds.isEmpty() ? QVector<moldata::Bond>() : loaded.frameBonds.first();
+                if (fromFile.bonds.isEmpty())
+                    fromFile.bonds = build::templateBonds(fromFile.atoms);
+                found = &fromFile;
             }
-            if (!found)
-                return ToolResult::failure(QStringLiteral("no molecule called \"%1\"").arg(wanted));
-            if (found->attachAtom >= 0) {
-                return ToolResult::failure(QStringLiteral(
-                    "\"%1\" is a substituent with an open valence, not a free molecule; "
-                    "packing copies of it would leave dangling bonds").arg(wanted));
-            }
+            const QString moleculeName = found->name;
+            const double copyMass = build::totalMass(found->atoms);
 
             const QVector<moldata::Atom> existing = viewer->getCurrentFrameAtoms();
+            const QVector<moldata::Bond> existingBonds = viewer->getCurrentFrameBonds();
+            const double massPresent = build::totalMass(existing);
+
+            // --- How much -------------------------------------------------------
+            const bool hasCount = args.contains(QStringLiteral("count"));
+            bool hasDensity = args.contains(QStringLiteral("density"));
+            int count = args.value(QStringLiteral("count")).toInt();
+            double targetDensity = args.value(QStringLiteral("density")).toDouble();
+            if (hasCount && count < 1)
+                return ToolResult::failure(QStringLiteral("count must be at least 1"));
+            if (hasDensity && targetDensity <= 0.0)
+                return ToolResult::failure(QStringLiteral("density must be positive (g/cm^3)"));
+            if (!hasCount && !hasDensity) {
+                if (found->liquidDensity <= 0.0) {
+                    return ToolResult::failure(QStringLiteral(
+                        "give count or density: %1 has no liquid density to fill to").arg(moleculeName));
+                }
+                targetDensity = found->liquidDensity;
+                hasDensity = true;
+            }
+
+            // --- Which volume ---------------------------------------------------
+            const bool newVolumeGiven = args.contains(QStringLiteral("shape"))
+                || args.contains(QStringLiteral("padding")) || args.contains(QStringLiteral("box_edge"))
+                || args.contains(QStringLiteral("radius"));
+            ToolContainer current;
+            const bool haveContainer = containerWall && containerWall(&current);
+            const bool cubeFromDensity = hasCount && hasDensity;
+            bool keepContainer = args.contains(QStringLiteral("keep_container"))
+                ? args.value(QStringLiteral("keep_container")).toBool()
+                : haveContainer && !newVolumeGiven && !cubeFromDensity;
+            if (cubeFromDensity && (keepContainer || newVolumeGiven)) {
+                return ToolResult::failure(QStringLiteral(
+                    "count and density together size a new cube, so they leave no room for a given "
+                    "volume: drop one of them, or drop the volume arguments and keep_container"));
+            }
+            if (keepContainer && newVolumeGiven) {
+                return ToolResult::failure(QStringLiteral(
+                    "keep_container fills the existing container, so shape, padding, box_edge and "
+                    "radius have nothing to size; leave them out or set keep_container false"));
+            }
+            if (args.value(QStringLiteral("shape")).toString() == QLatin1String("box")
+                && args.contains(QStringLiteral("radius"))) {
+                return ToolResult::failure(QStringLiteral(
+                    "radius sizes a sphere; a box takes box_edge or padding"));
+            }
+            if (keepContainer && !haveContainer) {
+                return ToolResult::failure(QStringLiteral(
+                    "keep_container needs a container with an explicit size, and none is set. "
+                    "Give a volume (padding, box_edge, radius) or set_wall on a first fill."));
+            }
+
+            // The structure's extent, for boxes built around it.
+            QVector3D lower, upper;
+            if (!existing.isEmpty()) {
+                lower = upper = existing.first().position;
+                for (const moldata::Atom& atom : existing) {
+                    lower.setX(qMin(lower.x(), atom.position.x()));
+                    lower.setY(qMin(lower.y(), atom.position.y()));
+                    lower.setZ(qMin(lower.z(), atom.position.z()));
+                    upper.setX(qMax(upper.x(), atom.position.x()));
+                    upper.setY(qMax(upper.y(), atom.position.y()));
+                    upper.setZ(qMax(upper.z(), atom.position.z()));
+                }
+            }
+            const QVector3D middle = (lower + upper) / 2.0f;
+
             build::Container container;
             QString shape = args.value(QStringLiteral("shape")).toString(QStringLiteral("box"));
-            // Without this every call wrapped a fresh box around everything already
-            // there plus the padding, so a second fill grew the box with the atoms
-            // and the density never rose. Claude Generated 2026.
-            const bool keepContainer = args.value(QStringLiteral("keep_container")).toBool();
-            ToolContainer current;
+            int potential = -1;  // -1 = no wall involved
             if (keepContainer) {
-                if (!containerWall || !containerWall(&current)) {
-                    return ToolResult::failure(QStringLiteral(
-                        "keep_container needs a container with an explicit size, and none is "
-                        "set. Fill once with set_wall first, or leave keep_container off."));
-                }
+                potential = current.potential;
                 if (current.sphere) {
                     container.kind = build::Container::Sphere;
                     container.radius = current.radius;
@@ -552,53 +662,91 @@ int registerEditTools(ToolRegistry& registry, const EditToolContext& context)
                     container.max = current.max;
                     shape = QStringLiteral("box");
                 }
-            } else if (shape == QLatin1String("sphere")) {
+            } else if (cubeFromDensity) {
+                const double edge = build::cubeEdgeForDensity(targetDensity, massPresent + count * copyMass);
+                const QVector3D half(float(edge / 2), float(edge / 2), float(edge / 2));
+                container.kind = build::Container::Box;
+                container.min = middle - half;
+                container.max = middle + half;
+                shape = QStringLiteral("box");
+            } else if (shape == QLatin1String("sphere") || args.contains(QStringLiteral("radius"))) {
                 container.kind = build::Container::Sphere;
                 container.radius = float(args.value(QStringLiteral("radius")).toDouble(12.0));
-            } else {
+                shape = QStringLiteral("sphere");
+            } else if (args.contains(QStringLiteral("box_edge"))) {
+                const float half = float(args.value(QStringLiteral("box_edge")).toDouble()) / 2.0f;
                 container.kind = build::Container::Box;
+                container.min = middle - QVector3D(half, half, half);
+                container.max = middle + QVector3D(half, half, half);
+            } else {
                 const float padding = float(args.value(QStringLiteral("padding")).toDouble(6.0));
-                if (existing.isEmpty()) {
-                    container.min = QVector3D(-padding, -padding, -padding);
-                    container.max = QVector3D(padding, padding, padding);
-                } else {
-                    QVector3D lower = existing.first().position;
-                    QVector3D upper = lower;
-                    for (const moldata::Atom& atom : existing) {
-                        lower.setX(qMin(lower.x(), atom.position.x()));
-                        lower.setY(qMin(lower.y(), atom.position.y()));
-                        lower.setZ(qMin(lower.z(), atom.position.z()));
-                        upper.setX(qMax(upper.x(), atom.position.x()));
-                        upper.setY(qMax(upper.y(), atom.position.y()));
-                        upper.setZ(qMax(upper.z(), atom.position.z()));
-                    }
-                    const QVector3D pad(padding, padding, padding);
-                    container.min = lower - pad;
-                    container.max = upper + pad;
-                }
+                const QVector3D pad(padding, padding, padding);
+                container.kind = build::Container::Box;
+                container.min = lower - pad;
+                container.max = upper + pad;
             }
 
-            const int count = args.value(QStringLiteral("count")).toInt();
-            const float minDistance =
-                float(args.value(QStringLiteral("min_distance")).toDouble(2.2));
-            const quint32 seed = quint32(args.value(QStringLiteral("seed")).toInt(0));
+            // A new container becomes the wall by default when it holds a liquid:
+            // without the wall a dense box flies apart on the first step.
+            const bool setWall = !keepContainer
+                && args.value(QStringLiteral("set_wall")).toBool(hasDensity);
+            if (setWall) {
+                const QString wallName = args.value(QStringLiteral("wall_potential")).toString(QStringLiteral("pbc"));
+                potential = wallName == QLatin1String("pbc") ? 2 : wallName == QLatin1String("logfermi") ? 1 : 0;
+            }
+            // Periodic packing where the wall wraps; a sphere has no periodic image.
+            container.periodic = container.kind == build::Container::Box && potential == 2;
 
+            const double volume = build::containerVolume(container);
+            if (hasDensity && !cubeFromDensity) {
+                count = build::copiesForDensity(targetDensity, volume, massPresent, copyMass);
+                if (count > build::kMaxFillCopies) {
+                    return ToolResult::failure(QStringLiteral(
+                        "%1 copies would be needed for %2 g/cm^3 in %3 A^3; at most %4 are packed "
+                        "in one call. Use a smaller volume.")
+                            .arg(count).arg(targetDensity, 0, 'f', 3).arg(volume, 0, 'f', 0)
+                            .arg(build::kMaxFillCopies));
+                }
+            }
+            if (count <= 0) {
+                QJsonObject data;
+                data.insert(QStringLiteral("placed"), 0);
+                data.insert(QStringLiteral("density"), build::densityOf(massPresent, volume));
+                data.insert(QStringLiteral("target_density"), targetDensity);
+                return ToolResult::success(data, QStringLiteral(
+                    "Nothing added: the container already holds %1 g/cm^3, at or above the target %2.")
+                        .arg(build::densityOf(massPresent, volume), 0, 'f', 3)
+                        .arg(targetDensity, 0, 'f', 3));
+            }
+
+            // --- Pack -----------------------------------------------------------
+            build::FillOptions options;
+            options.minDistance = float(args.value(QStringLiteral("min_distance")).toDouble(2.2));
+            options.seed = quint32(args.value(QStringLiteral("seed")).toInt(0));
+            options.moveExisting = args.value(QStringLiteral("move_existing")).toBool(true);
             const build::FillResult result = build::fillContainer(
-                { { found, count } }, container, existing, minDistance, 2000, seed);
+                { { found, count } }, container, existing, existingBonds, options);
             if (result.atoms.isEmpty()) {
                 return ToolResult::failure(QStringLiteral(
                     "nothing fitted: the volume is too small for even one copy at a %1 A "
-                    "separation").arg(minDistance));
+                    "separation").arg(options.minDistance));
             }
 
-            viewer->appendMolecule(result.atoms, result.bonds, false);
+            viewer->appendMolecule(result.atoms, result.bonds, false, result.existingPositions,
+                /*bondsComplete=*/true);
 
             QJsonObject data;
+            data.insert(QStringLiteral("molecule"), moleculeName);
             data.insert(QStringLiteral("placed"), result.placed);
             data.insert(QStringLiteral("requested"), result.requested);
             data.insert(QStringLiteral("added_atoms"), result.atoms.size());
             data.insert(QStringLiteral("total_atoms"), existing.size() + result.atoms.size());
+            data.insert(QStringLiteral("relaxed_copies"), result.relaxedCopies);
+            data.insert(QStringLiteral("moved_existing"), result.movedExisting);
+            if (result.closestContact > 0.0f)  // 0: no other atom within 2 x min_distance
+                data.insert(QStringLiteral("closest_contact"), result.closestContact);
             data.insert(QStringLiteral("shape"), shape);
+            data.insert(QStringLiteral("periodic_packing"), container.periodic);
             if (container.kind == build::Container::Sphere) {
                 data.insert(QStringLiteral("radius"), container.radius);
             } else {
@@ -607,42 +755,32 @@ int registerEditTools(ToolRegistry& registry, const EditToolContext& context)
                 data.insert(QStringLiteral("bounds_max"),
                     QJsonArray { container.max.x(), container.max.y(), container.max.z() });
             }
+            data.insert(QStringLiteral("container_kept"), keepContainer);
 
-            // Volume and density of the scene as it is now. watch_simulation reads
-            // the last simulation frame, so after an edit without a run in between
-            // its density is the old one. Mass and unit conversion from curcuma's
-            // Molecule::Density, the same number SimpleMD reports. Claude Generated 2026.
-            const QVector3D extent = container.max - container.min;
-            const double volume = container.kind == build::Container::Sphere
-                ? 4.0 / 3.0 * M_PI * double(container.radius) * container.radius * container.radius
-                : double(extent.x()) * extent.y() * extent.z();
-            double density = 0.0;
+            // Density of the whole scene in the container, as the simulation will
+            // report it (curcuma's Molecule::Density over the container volume).
+            const double density = build::densityOf(massPresent + build::totalMass(result.atoms), volume);
             if (volume > 0.0) {
-                density = atomsToMolecule(viewer->getCurrentFrameAtoms()).Density(volume);
                 data.insert(QStringLiteral("container_volume"), volume);
                 data.insert(QStringLiteral("density"), density);
                 data.insert(QStringLiteral("density_unit"), QStringLiteral("g/cm^3"));
             }
-            data.insert(QStringLiteral("container_kept"), keepContainer);
+            if (hasDensity)
+                data.insert(QStringLiteral("target_density"), targetDensity);
 
-            // The packed volume becomes the container the run is held in, which is
-            // what makes the box a box rather than a cloud that expands on the
-            // first step. A kept container already is that wall.
-            if (!keepContainer && args.value(QStringLiteral("set_wall")).toBool()) {
-                const QString potential = args.value(QStringLiteral("wall_potential"))
-                                              .toString(QStringLiteral("pbc"));
+            if (setWall) {
                 ToolContainer wall;
                 wall.sphere = container.kind == build::Container::Sphere;
                 wall.radius = container.radius;
                 wall.min = container.min;
                 wall.max = container.max;
-                wall.potential = potential == QLatin1String("pbc") ? 2
-                    : potential == QLatin1String("logfermi")       ? 1
-                                                                   : 0;
+                wall.potential = potential;
                 QString wallError;
                 if (setContainerWall && setContainerWall(wall, &wallError)) {
                     data.insert(QStringLiteral("wall_set"), true);
-                    data.insert(QStringLiteral("wall_potential"), potential);
+                    data.insert(QStringLiteral("wall_potential"),
+                        potential == 2 ? QStringLiteral("pbc") : potential == 1 ? QStringLiteral("logfermi")
+                                                                                : QStringLiteral("harmonic"));
                 } else {
                     data.insert(QStringLiteral("wall_set"), false);
                     data.insert(QStringLiteral("wall_error"), wallError.isEmpty()
@@ -651,30 +789,162 @@ int registerEditTools(ToolRegistry& registry, const EditToolContext& context)
                 }
             }
 
-            QString note = QStringLiteral("Placed %1 of %2 copies of %3 (%4 atoms, %5 in the "
-                                          "scene now).")
-                               .arg(result.placed).arg(result.requested).arg(wanted)
+            QString note = QStringLiteral("Placed %1 of %2 copies of %3 (%4 atoms, %5 in the scene now).")
+                               .arg(result.placed).arg(result.requested).arg(moleculeName)
                                .arg(result.atoms.size())
                                .arg(existing.size() + result.atoms.size());
             if (result.placed < result.requested) {
                 note += QStringLiteral(" The rest did not fit at a %1 A separation; a larger "
                                        "volume or a smaller min_distance takes more.")
-                            .arg(minDistance);
+                            .arg(options.minDistance);
             }
+            if (result.movedExisting > 0)
+                note += QStringLiteral(" %1 molecule(s) already there shifted to make room.").arg(result.movedExisting);
             if (keepContainer) {
                 note += QStringLiteral(" Packed into the existing container, which kept its size.");
-            } else if (data.value(QStringLiteral("wall_set")).toBool()) {
-                note += QStringLiteral(" The container is now the simulation's wall, so a run "
-                                       "is held in it.");
+                if (args.contains(QStringLiteral("set_wall")) || args.contains(QStringLiteral("wall_potential")))
+                    note += QStringLiteral(" It already is the wall; set_wall and wall_potential were not applied.");
             }
+            else if (data.value(QStringLiteral("wall_set")).toBool())
+                note += QStringLiteral(" The container is now the simulation's wall.");
             if (volume > 0.0) {
-                note += QStringLiteral(" Density of the whole scene in this container: %1 g/cm^3 "
-                                       "(%2 A^3).")
+                note += QStringLiteral(" Density of the whole scene in the container: %1 g/cm^3 (%2 A^3)")
                             .arg(density, 0, 'f', 3).arg(volume, 0, 'f', 0);
+                note += hasDensity ? QStringLiteral(", target %1.").arg(targetDensity, 0, 'f', 3)
+                                   : QStringLiteral(".");
             }
-            note += QStringLiteral(" This is a random packing, not an equilibrated liquid: run it "
-                                   "and watch the energy settle before reading anything out of it.");
+            if (cubeFromDensity && !existing.isEmpty()) {
+                const QVector3D extent = upper - lower;
+                const float edge = container.max.x() - container.min.x();
+                if (extent.x() > edge || extent.y() > edge || extent.z() > edge)
+                    note += QStringLiteral(" The structure is larger than the cube and reaches out of it.");
+            }
+            note += QStringLiteral(" This is a random packing, not an equilibrated liquid: optimise, "
+                                   "then run and watch the energy settle before reading anything out of it.");
             return ToolResult::success(data, note);
+        };
+        spec.available = whenEditable(viewer);
+        add(spec);
+    }
+
+    // --- add_counterions ----------------------------------------------------
+    //
+    // curcuma's ionize() is a pure function and fast, so it runs inside the call
+    // rather than through the job queue. It replaces solvent molecules (default
+    // water) by monovalent ions; the charge is stated by the caller, it is not
+    // read off the geometry. A periodic wall (wall_potential pbc) gives the cell
+    // for the minimum image convention. Claude Generated 2026.
+    {
+        ToolSpec spec = base(QStringLiteral("add_counterions"),
+            QStringLiteral("Neutralise a solvated structure: replace solvent molecules by monovalent "
+                           "counter-ions (anions for a positive system, cations for a negative one) "
+                           "until the total charge is target_charge. 'charge' is the total charge of "
+                           "the structure as it is now and must be given -- it cannot be read off the "
+                           "geometry (a protonated amine looks like an amine). Only ions far from the "
+                           "solute and from each other are placed; if fewer fit than needed the call "
+                           "fails and changes nothing. Undoable with Ctrl+Z."),
+            ToolEffect::Mutate, R"JSON({
+              "type": "object",
+              "properties": {
+                "charge":        { "type": "integer",
+                                   "description": "total charge of the structure now, e.g. 15 for a 30-mer protonated on every second unit" },
+                "target_charge": { "type": "integer", "description": "wanted total charge afterwards (default 0)" },
+                "anion":         { "type": "string", "description": "element of the negative ion (default Cl)" },
+                "cation":        { "type": "string", "description": "element of the positive ion (default Na)" },
+                "solvent":       { "type": "string", "description": "formula of the solvent molecule that is replaced (default H2O)" },
+                "min_solute_distance": { "type": "number", "minimum": 0,
+                                         "description": "Angstrom, replaced solvent to nearest solute atom (default 6)" },
+                "min_ion_distance":    { "type": "number", "minimum": 0,
+                                         "description": "Angstrom, between two added ions (default 7)" },
+                "seed":          { "type": "integer", "minimum": 0, "description": "same seed, same ions (default 1)" }
+              },
+              "required": ["charge"]
+            })JSON");
+        spec.handler = [viewer, containerWall](const QJsonObject& args) {
+            const ToolResult blocked = refusedIfNotEditable(viewer);
+            if (!blocked.ok)
+                return blocked;
+
+            const QVector<moldata::Atom> existing = viewer->getCurrentFrameAtoms();
+            if (existing.isEmpty())
+                return ToolResult::failure(QStringLiteral("no structure is loaded"));
+
+            curcuma::IonizeOptions options;
+            options.charge = args.value(QStringLiteral("charge")).toInt();
+            options.target_charge = args.value(QStringLiteral("target_charge")).toInt(0);
+            options.anion = args.value(QStringLiteral("anion")).toString(QStringLiteral("Cl")).toStdString();
+            options.cation = args.value(QStringLiteral("cation")).toString(QStringLiteral("Na")).toStdString();
+            options.solvent = args.value(QStringLiteral("solvent")).toString(QStringLiteral("H2O")).toStdString();
+            options.min_solute_distance = args.value(QStringLiteral("min_solute_distance")).toDouble(6.0);
+            options.min_ion_distance = args.value(QStringLiteral("min_ion_distance")).toDouble(7.0);
+            options.seed = quint32(args.value(QStringLiteral("seed")).toInt(1));
+
+            curcuma::Molecule molecule = atomsToMolecule(existing);
+            bool periodic = false;
+            ToolContainer wall;
+            if (containerWall && containerWall(&wall) && !wall.sphere && wall.potential == 2) {
+                const QVector3D extent = wall.max - wall.min;
+                Eigen::Matrix3d cell = Eigen::Matrix3d::Zero();
+                cell(0, 0) = extent.x();
+                cell(1, 1) = extent.y();
+                cell(2, 2) = extent.z();
+                // The cell starts at the origin in curcuma; move the atoms with the box corner.
+                molecule = curcuma::Molecule();
+                for (const moldata::Atom& atom : existing) {
+                    const QVector3D p = atom.position - wall.min;
+                    molecule.addPair({ Elements::String2Element(atom.element.toStdString()),
+                        Position(p.x(), p.y(), p.z()) });
+                }
+                molecule.setUnitCell(cell, true);
+                periodic = true;
+            }
+
+            const curcuma::IonizeResult result = curcuma::ionize(molecule, options);
+            if (!result.ok)
+                return ToolResult::failure(QString::fromStdString(result.error));
+
+            QJsonObject data;
+            data.insert(QStringLiteral("ions_added"), result.ions_added);
+            data.insert(QStringLiteral("ion"), QString::fromStdString(result.ion));
+            data.insert(QStringLiteral("final_charge"), result.final_charge);
+            data.insert(QStringLiteral("solvent_molecules"), result.solvent_molecules);
+            data.insert(QStringLiteral("candidates"), result.candidates);
+            data.insert(QStringLiteral("periodic"), periodic);
+            if (result.ions_added == 0) {
+                data.insert(QStringLiteral("atom_count"), existing.size());
+                return ToolResult::success(data, QStringLiteral("Already at the target charge; nothing added."));
+            }
+
+            // Remove the replaced solvent, then append the ions: they come last, as in
+            // the curcuma result. Positions are taken back out of the box frame.
+            QVector<int> replaced;
+            for (int index : result.replaced_atoms)
+                replaced.append(index);
+            const curcuma::Molecule& out = result.molecule;
+            const int total = int(out.AtomCount());
+            QVector<moldata::Atom> ions;
+            for (int i = total - result.ions_added; i < total; ++i) {
+                const std::pair<int, Position> a = out.Atom(i);
+                moldata::Atom ion;
+                ion.element = QString::fromStdString(Elements::ElementAbbr[a.first]);
+                ion.position = QVector3D(float(a.second.x()), float(a.second.y()), float(a.second.z()));
+                if (periodic)
+                    ion.position += wall.min;
+                ions.append(ion);
+            }
+            viewer->selectAtoms(replaced, /*append=*/false);
+            viewer->deleteSelection();
+            viewer->appendMolecule(ions, {}, /*startPlacement=*/false);
+
+            const int now = viewer->getCurrentFrameAtoms().size();
+            data.insert(QStringLiteral("atom_count"), now);
+            return ToolResult::success(data,
+                QStringLiteral("Replaced %1 %2 molecule(s) by %3 %4 ion(s); total charge %5, %6 atoms. "
+                               "The ions sit where the solvent oxygen was and are not equilibrated: "
+                               "minimise or run briefly before reading anything out of the system.")
+                    .arg(result.ions_added).arg(QString::fromStdString(options.solvent))
+                    .arg(result.ions_added).arg(QString::fromStdString(result.ion))
+                    .arg(result.final_charge).arg(now));
         };
         spec.available = whenEditable(viewer);
         add(spec);

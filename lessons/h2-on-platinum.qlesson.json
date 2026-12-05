@@ -1,0 +1,82 @@
+{
+  "format": "qurcuma-lesson",
+  "version": 1,
+  "meta": {
+    "title": "H2 on platinum",
+    "description": "A hydrogen molecule on a small platinum cluster at 300 K (GFN2, 1 ps).",
+    "license": "CC-BY-4.0",
+    "language": "en",
+    "created": "",
+    "modified": "",
+    "qurcumaVersion": "",
+    "authors": [
+      {
+        "name": "",
+        "orcid": "",
+        "institution": "",
+        "email": ""
+      }
+    ],
+    "keywords": [
+      "hydrogen",
+      "platinum",
+      "molecular dynamics",
+      "GFN2"
+    ]
+  },
+  "structures": [
+    {
+      "name": "H2 on Pt4",
+      "role": "reaction",
+      "description": "H2 on Pt4. Source: reactions-h2-pt4.json. free: H2 on Pt4, 300 K CSVR, closed shell; expect H2 dissociation (docs/REACTION_MD_EXAMPLES.md)",
+      "xyz": "6\nid=reactions-h2-pt4 charge=0 spin=0 level=n/a source=constructed\nPt -0.972272 -0.972272 -0.972272\nPt 0.972272 0.972272 -0.972272\nPt 0.972272 -0.972272 0.972272\nPt -0.972272 0.972272 0.972272\nH -2.126972 -2.395673 -1.858272\nH -2.126972 -1.858272 -2.395673\n",
+      "sim": {
+        "mode": "md",
+        "method": "gfn2",
+        "charge": 0,
+        "spin": 0,
+        "timestep": 1.0,
+        "steps": 1000,
+        "temperature": 300,
+        "thermostat": "csvr",
+        "thermostatCoupling": 10.0,
+        "writeTrajectory": true,
+        "mdExtraParams": {
+          "seed": 1,
+          "scf_max_iterations": 500,
+          "geometry_abort_factor": 0
+        }
+      }
+    },
+    {
+      "name": "H2 on Pt7",
+      "role": "reaction",
+      "description": "H2 on Pt7. Source: reactions-h2-pt7.json. free: H2 on Pt7, 300 K CSVR, closed shell; expect H2 dissociation (docs/REACTION_MD_EXAMPLES.md)",
+      "xyz": "9\nid=reactions-h2-pt7 charge=0 spin=0 level=n/a source=constructed\nPt 0.000000 -0.000000 0.000000\nPt 2.750000 -0.000000 0.000000\nPt 1.375000 2.381570 0.000000\nPt -1.375000 2.381570 0.000000\nPt -2.750000 0.000000 0.000000\nPt -1.375000 -2.381570 0.000000\nPt 1.375000 -2.381570 0.000000\nH 4.750000 -0.000000 0.380000\nH 4.750000 -0.000000 -0.380000\n",
+      "sim": {
+        "mode": "md",
+        "method": "gfn2",
+        "charge": 0,
+        "spin": 0,
+        "timestep": 1.0,
+        "steps": 1000,
+        "temperature": 300,
+        "thermostat": "csvr",
+        "thermostatCoupling": 10.0,
+        "writeTrajectory": true,
+        "mdExtraParams": {
+          "seed": 1,
+          "scf_max_iterations": 500,
+          "geometry_abort_factor": 0
+        }
+      }
+    }
+  ],
+  "layout": {
+    "panels": [
+      "ProjectDock",
+      "SimulationDock",
+      "OutputViewDock"
+    ]
+  }
+}

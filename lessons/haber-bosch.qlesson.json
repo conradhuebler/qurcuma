@@ -1,0 +1,189 @@
+{
+  "format": "qurcuma-lesson",
+  "version": 1,
+  "meta": {
+    "title": "Haber-Bosch: ammonia synthesis",
+    "description": "Ammonia synthesis from N2 and H2 as GFN2 molecular dynamics, with and without an iron cluster. Runs of this size take minutes to hours: choose a computer under Compute on in the Simulation panel.",
+    "license": "CC-BY-4.0",
+    "language": "en",
+    "created": "",
+    "modified": "",
+    "qurcumaVersion": "",
+    "authors": [
+      {
+        "name": "",
+        "orcid": "",
+        "institution": "",
+        "email": ""
+      }
+    ],
+    "keywords": [
+      "ammonia",
+      "Haber-Bosch",
+      "molecular dynamics",
+      "GFN2"
+    ]
+  },
+  "structures": [
+    {
+      "name": "N2 + 3 H2, free",
+      "role": "control",
+      "description": "Free dynamics at 1000 K; the reference. Source: reactions-haber-bosch-gas-control.json. control of reactions-haber-bosch-gas: same settings, no external potential; N2 expected to stay intact",
+      "xyz": "8\nid=reactions-haber-bosch-gas charge=0 spin=0 level=n/a source=constructed\nN      0.000000     0.000000    -0.550000\nN      0.000000     0.000000     0.550000\nH      3.300000    -0.370000     0.000000\nH      3.300000     0.370000     0.000000\nH     -1.650000     2.857884    -0.370000\nH     -1.650000     2.857884     0.370000\nH     -1.970429    -2.672884     0.000000\nH     -1.329571    -3.042884     0.000000\n",
+      "sim": {
+        "mode": "md",
+        "method": "gfn2",
+        "charge": 0,
+        "spin": 0,
+        "timestep": 1.0,
+        "steps": 3000,
+        "temperature": 1000,
+        "thermostat": "csvr",
+        "thermostatCoupling": 10.0,
+        "writeTrajectory": true,
+        "wallEnabled": true,
+        "wallType": 1,
+        "wallPotential": 0,
+        "wallRadius": 4.5,
+        "wallTemp": 20000.0,
+        "mdExtraParams": {
+          "seed": 1,
+          "electronic_temperature": 1000.0,
+          "scf_max_iterations": 500,
+          "geometry_abort_factor": 0
+        }
+      }
+    },
+    {
+      "name": "N2 + 3 H2, N-N pulled",
+      "role": "forced",
+      "description": "The two N atoms are pulled apart by a harmonic distance potential. Source: reactions-haber-bosch-gas.json. FORCED: N-N distance_harmonic k 0.3 r0 3.2 A (atoms 1,2 = N, 1-based); not free dynamics",
+      "xyz": "8\nid=reactions-haber-bosch-gas charge=0 spin=0 level=n/a source=constructed\nN      0.000000     0.000000    -0.550000\nN      0.000000     0.000000     0.550000\nH      3.300000    -0.370000     0.000000\nH      3.300000     0.370000     0.000000\nH     -1.650000     2.857884    -0.370000\nH     -1.650000     2.857884     0.370000\nH     -1.970429    -2.672884     0.000000\nH     -1.329571    -3.042884     0.000000\n",
+      "sim": {
+        "mode": "md",
+        "method": "gfn2",
+        "charge": 0,
+        "spin": 0,
+        "timestep": 1.0,
+        "steps": 3000,
+        "temperature": 1000,
+        "thermostat": "csvr",
+        "thermostatCoupling": 10.0,
+        "writeTrajectory": true,
+        "wallEnabled": true,
+        "wallType": 1,
+        "wallPotential": 0,
+        "wallRadius": 4.5,
+        "wallTemp": 20000.0,
+        "mdExtraParams": {
+          "seed": 1,
+          "electronic_temperature": 1000.0,
+          "scf_max_iterations": 500,
+          "geometry_abort_factor": 0,
+          "external_potentials": [
+            {
+              "kind": "distance_harmonic",
+              "atoms": "1",
+              "atoms_b": "2",
+              "k": 0.3,
+              "r0": 3.2,
+              "label": "N-N pull (forced)"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Fe4 with N2 + 3 H2, forced",
+      "role": "forced",
+      "description": "Fe4 held by tethers, N2 pulled apart. Source: reactions-haber-bosch-fe4.json. FORCED: Fe4 tethered (k 5 per Fe, atoms 1-4, 1-based) and N-N pulled (atoms 5,6); Fe4 spin 0; not free dynamics",
+      "xyz": "12\nid=reactions-haber-bosch-fe4 charge=0 spin=0 level=n/a source=constructed\nFe     0.883883     0.883883     0.883883\nFe     0.883883    -0.883883    -0.883883\nFe    -0.883883     0.883883    -0.883883\nFe    -0.883883    -0.883883     0.883883\nN      0.000000     0.000000     2.683883\nN      0.000000     0.000000     3.803883\nH      0.370000     2.300000     4.103883\nH     -0.370000     2.300000     4.103883\nH     -2.176858    -0.829571     4.103883\nH     -1.806858    -1.470429     4.103883\nH      1.806858    -1.470429     4.103883\nH      2.176858    -0.829571     4.103883\n",
+      "sim": {
+        "mode": "md",
+        "method": "gfn2",
+        "charge": 0,
+        "spin": 0,
+        "timestep": 1.0,
+        "steps": 3000,
+        "temperature": 1000,
+        "thermostat": "csvr",
+        "thermostatCoupling": 10.0,
+        "writeTrajectory": true,
+        "wallEnabled": true,
+        "wallType": 1,
+        "wallPotential": 0,
+        "wallRadius": 6.5,
+        "wallTemp": 20000.0,
+        "mdExtraParams": {
+          "seed": 1,
+          "electronic_temperature": 2000.0,
+          "scf_max_iterations": 500,
+          "geometry_abort_factor": 0,
+          "remove_com_mode": 0,
+          "scf_damping": 0.15,
+          "external_potentials": [
+            {
+              "kind": "centroid_harmonic",
+              "atoms": "1",
+              "target": [
+                0.883883,
+                0.883883,
+                0.883883
+              ],
+              "k": 5.0,
+              "label": "Fe1 tether"
+            },
+            {
+              "kind": "centroid_harmonic",
+              "atoms": "2",
+              "target": [
+                0.883883,
+                -0.883883,
+                -0.883883
+              ],
+              "k": 5.0,
+              "label": "Fe2 tether"
+            },
+            {
+              "kind": "centroid_harmonic",
+              "atoms": "3",
+              "target": [
+                -0.883883,
+                0.883883,
+                -0.883883
+              ],
+              "k": 5.0,
+              "label": "Fe3 tether"
+            },
+            {
+              "kind": "centroid_harmonic",
+              "atoms": "4",
+              "target": [
+                -0.883883,
+                -0.883883,
+                0.883883
+              ],
+              "k": 5.0,
+              "label": "Fe4 tether"
+            },
+            {
+              "kind": "distance_harmonic",
+              "atoms": "5",
+              "atoms_b": "6",
+              "k": 0.3,
+              "r0": 3.2,
+              "label": "N-N pull (forced)"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "layout": {
+    "panels": [
+      "ProjectDock",
+      "SimulationDock",
+      "OutputViewDock"
+    ]
+  }
+}

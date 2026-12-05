@@ -19,6 +19,9 @@ struct Fragment {
     QVector<MoleculeViewer::Atom> atoms;
     QVector<MoleculeViewer::Bond> bonds;
     int attachAtom = -1;
+    /// Density of the pure liquid at 25 °C [g/cm^3], the default target when the
+    /// fragment fills a box as a solvent; 0 = not a liquid at room temperature.
+    double liquidDensity = 0.0;
 };
 
 /** @brief The built-in fragments (built once). Ring skeletons are saturated

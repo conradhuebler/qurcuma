@@ -71,6 +71,31 @@ void saturate(Fragment& f)
     f.bonds += hb;
 }
 
+// Saturate only the listed atoms (a solvent's carbons, not its S or Cl).
+void saturateAtoms(Fragment& f, const QVector<int>& targets)
+{
+    QVector<Atom> h;
+    QVector<Bond> hb;
+    generateHydrogens(f.atoms, f.bonds, targets, h, hb);
+    f.atoms += h;
+    f.bonds += hb;
+}
+
+// Claude Generated 2026 - Solvent from a heavy-atom skeleton: the listed atoms get
+// their hydrogens from the Add-H generator, the density is the pure liquid's.
+Fragment solvent(const QString& name, double density, const QVector<Atom>& atoms,
+    const QVector<Bond>& bonds, const QVector<int>& saturate)
+{
+    Fragment f;
+    f.name = name;
+    f.category = QStringLiteral("Solvents");
+    f.atoms = atoms;
+    f.bonds = bonds;
+    f.liquidDensity = density;
+    saturateAtoms(f, saturate);
+    return f;
+}
+
 // Planar C6 ring with alternating bond orders (Kekulé), C-C 1.39 Å.
 Fragment benzeneSkeleton(const QString& name, int attachAtom)
 {
@@ -239,8 +264,6 @@ const QVector<Fragment>& fragmentLibrary()
         lib.append(benzeneSkeleton(QStringLiteral("Phenyl  -C6H5"), 0));
 
         // --- Standalone molecules. ------------------------------------------
-        lib.append(benzeneSkeleton(QStringLiteral("Benzene"), -1));
-        lib.append(cyclohexaneChair());
         {
             Fragment f;
             f.name = QStringLiteral("Methane");
@@ -254,17 +277,6 @@ const QVector<Fragment>& fragmentLibrary()
         }
         {
             Fragment f;
-            f.name = QStringLiteral("Water");
-            f.category = QStringLiteral("Molecules");
-            f.atoms.append(atom("O", 0, 0, 0));
-            f.atoms.append(Atom{ tet(0) * 0.96f, QStringLiteral("H"), 0, 0, {} });
-            f.atoms.append(Atom{ tet(1) * 0.96f, QStringLiteral("H"), 0, 0, {} });
-            f.bonds.append({ 0, 1, 1 });
-            f.bonds.append({ 0, 2, 1 });
-            lib.append(f);
-        }
-        {
-            Fragment f;
             f.name = QStringLiteral("Ammonia");
             f.category = QStringLiteral("Molecules");
             f.atoms.append(atom("N", 0, 0, 0));
@@ -274,6 +286,118 @@ const QVector<Fragment>& fragmentLibrary()
             }
             lib.append(f);
         }
+        // --- Solvents --------------------------------------------------------
+        // Claude Generated 2026. liquidDensity = the pure liquid at 25 °C in g/cm^3,
+        // three decimals (handbook values: CRC Handbook of Chemistry and Physics,
+        // Marcus "The Properties of Solvents"). Entered from memory; acetonitrile and
+        // THF are the least certain in the third decimal. Geometries are skeletons
+        // with the builder's bond lengths; the Clean-up optimization refines them.
+        {
+            Fragment f;
+            f.name = QStringLiteral("Water");
+            f.category = QStringLiteral("Solvents");
+            f.liquidDensity = 0.997;
+            f.atoms.append(atom("O", 0, 0, 0));
+            f.atoms.append(Atom{ tet(0) * 0.96f, QStringLiteral("H"), 0, 0, {} });
+            f.atoms.append(Atom{ tet(1) * 0.96f, QStringLiteral("H"), 0, 0, {} });
+            f.bonds.append({ 0, 1, 1 });
+            f.bonds.append({ 0, 2, 1 });
+            lib.append(f);
+        }
+        {
+            Fragment f = benzeneSkeleton(QStringLiteral("Benzene"), -1);
+            f.category = QStringLiteral("Solvents");
+            f.liquidDensity = 0.874;
+            lib.append(f);
+        }
+        {
+            Fragment f = cyclohexaneChair();
+            f.category = QStringLiteral("Solvents");
+            f.liquidDensity = 0.774;
+            lib.append(f);
+        }
+        // Methanol: C-O 1.43 Å.
+        lib.append(solvent(QStringLiteral("Methanol"), 0.787,
+            { atom("C", 0, 0, 0), atom("O", 1.43f, 0, 0) },
+            { { 0, 1, 1 } }, { 0, 1 }));
+        // Ethanol: C-C 1.53, C-O 1.43 Å, C-C-O tetrahedral, in the xy-plane.
+        lib.append(solvent(QStringLiteral("Ethanol"), 0.785,
+            { atom("C", 0, 0, 0), atom("C", 1.53f, 0, 0),
+                atom("O", 1.53f + 1.43f * 0.3333f, 1.43f * 0.9428f, 0) },
+            { { 0, 1, 1 }, { 1, 2, 1 } }, { 0, 1, 2 }));
+        // Acetonitrile: linear C-C#N, C-C 1.46, C#N 1.16 Å.
+        lib.append(solvent(QStringLiteral("Acetonitrile"), 0.777,
+            { atom("C", 0, 0, 0), atom("C", 1.46f, 0, 0), atom("N", 2.62f, 0, 0) },
+            { { 0, 1, 1 }, { 1, 2, 3 } }, { 0 }));
+        // Acetone: trigonal carbonyl carbon, C=O 1.21, C-C 1.51 Å at 120°.
+        lib.append(solvent(QStringLiteral("Acetone"), 0.784,
+            { atom("C", 0, 0, 0), atom("O", 0, 1.21f, 0),
+                atom("C", -1.3077f, -0.755f, 0), atom("C", 1.3077f, -0.755f, 0) },
+            { { 0, 1, 2 }, { 0, 2, 1 }, { 0, 3, 1 } }, { 2, 3 }));
+        // DMSO: pyramidal sulfur, S=O 1.50, S-C 1.80 Å, C-S-O 106.7°, C-S-C 97.4°.
+        lib.append(solvent(QStringLiteral("DMSO"), 1.095,
+            { atom("S", 0, 0, 0), atom("O", 0, 0, 1.50f),
+                atom("C", 1.0705f, 1.3521f, -0.5162f), atom("C", 1.0705f, -1.3521f, -0.5162f) },
+            { { 0, 1, 2 }, { 0, 2, 1 }, { 0, 3, 1 } }, { 2, 3 }));
+        {
+            // Chloroform: tetrahedral carbon, C-H 1.09, C-Cl 1.77 Å.
+            Fragment f;
+            f.name = QStringLiteral("Chloroform");
+            f.category = QStringLiteral("Solvents");
+            f.liquidDensity = 1.479;
+            f.atoms.append(atom("C", 0, 0, 0));
+            f.atoms.append(Atom{ tet(0) * 1.09f, QStringLiteral("H"), 0, 0, {} });
+            for (int i = 1; i < 4; ++i)
+                f.atoms.append(Atom{ tet(i) * 1.77f, QStringLiteral("Cl"), 0, 0, {} });
+            for (int i = 1; i < 5; ++i)
+                f.bonds.append({ 0, i, 1 });
+            lib.append(f);
+        }
+        {
+            // Dichloromethane: tetrahedral carbon, C-H 1.09, C-Cl 1.77 Å.
+            Fragment f;
+            f.name = QStringLiteral("Dichloromethane");
+            f.category = QStringLiteral("Solvents");
+            f.liquidDensity = 1.317;
+            f.atoms.append(atom("C", 0, 0, 0));
+            f.atoms.append(Atom{ tet(0) * 1.77f, QStringLiteral("Cl"), 0, 0, {} });
+            f.atoms.append(Atom{ tet(1) * 1.77f, QStringLiteral("Cl"), 0, 0, {} });
+            f.atoms.append(Atom{ tet(2) * 1.09f, QStringLiteral("H"), 0, 0, {} });
+            f.atoms.append(Atom{ tet(3) * 1.09f, QStringLiteral("H"), 0, 0, {} });
+            for (int i = 1; i < 5; ++i)
+                f.bonds.append({ 0, i, 1 });
+            lib.append(f);
+        }
+        {
+            // THF: five-ring envelope (O and four carbons on a pentagon of edge
+            // ~1.48 Å, one carbon 0.35 Å out of plane).
+            QVector<Atom> ring;
+            const float r = 1.259f;
+            for (int i = 0; i < 5; ++i) {
+                const float phi = qDegreesToRadians(72.0f * i);
+                ring.append(atom(i == 0 ? "O" : "C", r * std::cos(phi), r * std::sin(phi),
+                    i == 2 ? 0.35f : 0.0f));
+            }
+            lib.append(solvent(QStringLiteral("THF"), 0.883, ring,
+                { { 0, 1, 1 }, { 1, 2, 1 }, { 2, 3, 1 }, { 3, 4, 1 }, { 4, 0, 1 } },
+                { 1, 2, 3, 4 }));
+        }
+        {
+            // Toluene: Kekulé ring (C-C 1.39 Å) with a methyl carbon 1.51 Å out from C0.
+            QVector<Atom> atoms;
+            QVector<Bond> bonds;
+            const float r = 1.39f;
+            for (int i = 0; i < 6; ++i) {
+                const float phi = qDegreesToRadians(60.0f * i);
+                atoms.append(atom("C", r * std::cos(phi), r * std::sin(phi), 0));
+                bonds.append({ i, (i + 1) % 6, (i % 2 == 0) ? 2 : 1 });
+            }
+            atoms.append(atom("C", r + 1.51f, 0, 0));
+            bonds.append({ 0, 6, 1 });
+            lib.append(solvent(QStringLiteral("Toluene"), 0.862, atoms, bonds,
+                { 0, 1, 2, 3, 4, 5, 6 }));
+        }
+
         // --- Gases (dimers, experimental bond lengths) ----------------------
         lib.append(dimer("H", QStringLiteral("H2"), 0.74f, 1));
         lib.append(dimer("N", QStringLiteral("N2"), 1.10f, 3));

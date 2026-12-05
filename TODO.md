@@ -20,6 +20,7 @@ Open code tasks only, at most 3 lines each. Feature wishes: `docs/ROADMAP.md`. P
 - curcuma (not here): RFO optimiser segfaults; NDDO/EHT ignore charge and spin, GFN-FF gave the neutral energy for water +1; `wf_save` with a method without wavefunction writes nothing silently; `opt.optimizer` has no `enum=`.
 
 ## LLM assistant
+- Solvent boxes: check the liquid densities in `src/fragmentlibrary.cpp` against a source; `fill_container` and the Fill Container dialog are untested in the GUI.
 - Remembered models are stored under `llm/models/<profile>` (was `llm/model/<profile>`); the model is chosen once again after the update.
 
 ## Remote
