@@ -56,7 +56,9 @@ jobs:
           # tristate-unsafe stateChanged(int)); 6.6.3 failed with "not a member of
           # QCheckBox". Matches the Qt version used in local development (6.11.x).
           version: "6.8.2"
-          modules: qtquick3d qtcharts qtshadertools qtwebsockets
+          # qtquicktimeline: windeployqt needs Qt6QuickTimeline.dll for Qt Quick 3D's QML
+          # imports and deploys nothing at all without it.
+          modules: qtquick3d qtcharts qtshadertools qtwebsockets qtquicktimeline
           cache: true
 
       # Claude Generated 2026 - main.cpp probes Vulkan via QVulkanInstance before
