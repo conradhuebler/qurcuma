@@ -302,7 +302,7 @@ int main()
         const auto all = [](const QString&) { return true; };
         const auto plain = [](const QString& k) {  // this build: no TBLite/xtb/ORCA
             return !k.startsWith(QStringLiteral("xtb-")) && !k.startsWith(QStringLiteral("tblite-"))
-                && k != QStringLiteral("ipea1") && !k.endsWith(QStringLiteral("-3c"));
+                && k != QStringLiteral("ipea1") && (k == QStringLiteral("hf-3c") || !k.endsWith(QStringLiteral("-3c")));
         };
         const QStringList md = methodcatalog::offered(M::MolecularDynamics, plain);
         check(md.mid(0, 4) == QStringList({ "gfnff", "uff", "gfn2", "gfn1" }),
@@ -338,6 +338,36 @@ int main()
                 && methodcatalog::offeredSolvers().first() == QStringLiteral("ancopt")
                 && SimulationConfig().optimizer == QStringLiteral("ancopt"),
             "RFO is not offered; ANCOpt comes first and is the default");
+        // Claude Generated 2026 - native ab-initio QM: single point only, with orbitals and a basis.
+        const QStringList sp = methodcatalog::offered(M::SinglePoint, plain);
+        check(sp.contains(QStringLiteral("hf")) && sp.contains(QStringLiteral("b3lyp")) && sp.contains(QStringLiteral("scan-d4")),
+            "a single point offers HF and the DFT functionals");
+        check(!md.contains(QStringLiteral("hf")) && !methodcatalog::offered(M::GeometryOptimization, all).contains(QStringLiteral("b3lyp")),
+            "the ab-initio methods are not offered for MD or optimisation");
+        check(methodcatalog::writesWavefunction(QStringLiteral("b3lyp-d4")) && methodcatalog::writesWavefunction(QStringLiteral("hf-3c"))
+                && methodcatalog::writesWavefunction(QStringLiteral("gfn2")) && !methodcatalog::writesWavefunction(QStringLiteral("pm3")),
+            "orbitals: GFN1/GFN2 and the native QM methods, not NDDO");
+        check(methodcatalog::find(QStringLiteral("hf"))->basis && !methodcatalog::find(QStringLiteral("hf-3c"))->basis,
+            "HF takes a basis set, HF-3c has its own");
+        check(methodcatalog::usesSpin(QStringLiteral("tpss"))
+                && methodcatalog::chargeSpinWarning(QStringLiteral("tpss"), 0, 1).contains(QStringLiteral("closed shell only"))
+                && methodcatalog::chargeSpinWarning(QStringLiteral("b3lyp"), 1, 1).isEmpty(),
+            "TPSS with unpaired electrons: refused (field shown, warning); B3LYP takes them");
+        check(methodcatalog::basisSets().contains(methodcatalog::defaultBasis()) && SimulationConfig().basis == methodcatalog::defaultBasis(),
+            "the default basis is curcuma's def2-SVP and in the list");
+        check(methodcatalog::estimatedBasisFunctions(QStringLiteral("def2-SVP"), { 8, 1, 1 }) == 24
+                && methodcatalog::estimatedBasisFunctions(QStringLiteral("def2-TZVP"), { 8, 1, 1 }) == 43,
+            "basis size estimate for water: def2-SVP 24, def2-TZVP 43 (curcuma's counts)");
+        {
+            SimulationConfig c;
+            c.mode = M::SinglePoint;
+            c.method = QStringLiteral("b3lyp");
+            c.basis = QStringLiteral("def2-TZVP");
+            const SimulationConfig back = simConfigFromJson(simConfigToJson(c));
+            check(back.basis == QStringLiteral("def2-TZVP") && back.method == QStringLiteral("b3lyp"),
+                "basis survives the JSON round trip");
+            check(simConfigFromJson(QJsonObject()).basis == methodcatalog::defaultBasis(), "an old file without basis reads the default");
+        }
         const QStringList verbs = methodcatalog::curcumaVerbs();
         check(verbs.contains(QStringLiteral("-sp")) && verbs.contains(QStringLiteral("-hessian"))
                 && verbs.contains(QStringLiteral("-confsearch")) && !verbs.contains(QStringLiteral("--energy")),

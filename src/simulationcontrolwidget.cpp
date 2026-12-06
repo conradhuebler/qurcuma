@@ -535,8 +535,10 @@ QWidget* SimulationControlWidget::createHowBlock()
     m_methodCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_methodCombo->setMinimumContentsLength(8);
     m_methodCombo->setToolTip(tr("Energy method. Only methods this build of curcuma provides and that "
-                                 "suit the task are listed: MD and optimisation need forces, orbitals "
-                                 "need GFN1/GFN2."));
+                                 "suit the task are listed: MD and optimisation need forces. A single "
+                                 "point with GFN1/GFN2 or an ab-initio method (HF, DFT) also gives "
+                                 "orbitals and electron density; the ab-initio methods are offered for "
+                                 "the single point only."));
     auto* methodLabel = new QLabel(tr("Method:"), this);
     methodLabel->setObjectName(QStringLiteral("calcRowLabel"));
     auto* methodRow = new QHBoxLayout;
@@ -603,6 +605,17 @@ QWidget* SimulationControlWidget::createHowBlock()
                                        "Reactive re-detects bonds during MD and rebuilds the bonded terms "
                                        "when bonds form or break (NVT only)"));
     m_howAdvancedForm->addRow(tr("Topology:"), m_topologyModeCombo);
+    // Claude Generated 2026 - basis set of the native ab-initio QM methods (methodcatalog::basisSets,
+    // the names curcuma's -basis accepts; default curcuma's def2-SVP).
+    m_basisCombo = new QComboBox(this);
+    for (const QString& name : methodcatalog::basisSets())
+        m_basisCombo->addItem(name, name);
+    m_basisCombo->setCurrentIndex(m_basisCombo->findData(methodcatalog::defaultBasis()));
+    m_basisCombo->setToolTip(tr("Basis set of the ab-initio method (curcuma -basis). Larger sets "
+                                "(TZVP, QZVP) give more accurate orbitals and take much longer: the "
+                                "cost grows with about the third to fourth power of the number of "
+                                "basis functions. D suffix: diffuse functions (anions)."));
+    m_howAdvancedForm->addRow(tr("Basis set:"), m_basisCombo);
     advColumn->addLayout(m_howAdvancedForm);
     advColumn->addWidget(createReactiveGroup());   // MD, GFN-FF, Topology = Reactive
     m_howToggle = makeAdvancedToggle(m_howAdvanced, QStringLiteral("howAdvanced"));
@@ -1496,6 +1509,7 @@ void SimulationControlWidget::setupConnections()
     auto notifyConfig = [this]() { emit configChanged(buildConfig()); };
     connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, notifyConfig);
     connect(m_methodCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, notifyConfig);
+    connect(m_basisCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, notifyConfig);
     connect(m_chargeSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, notifyConfig);
     connect(m_spinSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, notifyConfig);
     connect(m_topologyModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, notifyConfig);
@@ -1748,7 +1762,8 @@ void SimulationControlWidget::updateSinglePointNote()
 #endif
     m_spNoteLabel->setText(note);
     m_spNoteLabel->setToolTip(tr("Runs on this computer, in the background; the structure is not changed. "
-                                 "GFN1-xTB and GFN2-xTB also show orbitals and electron density. "
+                                 "GFN1-xTB, GFN2-xTB and the ab-initio methods (HF, DFT) also show orbitals "
+                                 "and electron density; for these the basis set is under How > Advanced. "
                                  "Stop drops the result (curcuma's SCF cannot be interrupted)."));
 }
 
@@ -1778,7 +1793,7 @@ void SimulationControlWidget::updateAdvancedToggles()
         content->setVisible(has && toggle->isChecked());
     };
     apply(m_whatToggle, m_whatAdvanced, dynamic);
-    apply(m_howToggle, m_howAdvanced, dynamic && gfnff);
+    apply(m_howToggle, m_howAdvanced, (dynamic && gfnff) || usesBasis());
     apply(m_doToggle, m_doAdvanced, dynamic);
 }
 
@@ -1815,7 +1830,7 @@ void SimulationControlWidget::updateTaskSummary()
     summary->setText(parts.join(QStringLiteral(", ")));
 }
 
-void SimulationControlWidget::setTask(SimulationConfig::Mode task, const QString& method)
+void SimulationControlWidget::setTask(SimulationConfig::Mode task, const QString& method, const QString& basis)
 {
     if (isBusy())
         return;
@@ -1823,6 +1838,8 @@ void SimulationControlWidget::setTask(SimulationConfig::Mode task, const QString
     cfg.mode = task;
     if (!method.isEmpty())
         cfg.method = method;
+    if (!basis.isEmpty())
+        cfg.basis = basis;
     applyConfig(cfg);
 }
 
@@ -1890,7 +1907,17 @@ void SimulationControlWidget::updateMethodRows()
     if (m_howAdvancedForm && m_topologyModeCombo)
         m_howAdvancedForm->setRowVisible(m_topologyModeCombo,
                                          dynamic && m_methodCombo->currentData().toString() == "gfnff");
+    if (m_howAdvancedForm && m_basisCombo)
+        m_howAdvancedForm->setRowVisible(m_basisCombo, usesBasis());
     updateAdvancedToggles();
+}
+
+bool SimulationControlWidget::usesBasis() const
+{
+    if (!m_methodCombo || currentTask() != SimulationConfig::Mode::SinglePoint)
+        return false;
+    const methodcatalog::MethodInfo* m = methodcatalog::find(m_methodCombo->currentData().toString());
+    return m && m->basis;
 }
 
 SimulationConfig SimulationControlWidget::buildConfig() const
@@ -1898,6 +1925,7 @@ SimulationConfig SimulationControlWidget::buildConfig() const
     SimulationConfig cfg;
     cfg.mode = static_cast<SimulationConfig::Mode>(m_modeCombo->currentData().toInt());
     cfg.method = m_methodCombo->currentData().toString();
+    cfg.basis = m_basisCombo->currentData().toString();
     cfg.charge = m_chargeSpin->value();
     cfg.spin = m_spinSpin->value();
     cfg.optimizer = m_optimizerCombo->currentData().toString();
@@ -2026,8 +2054,8 @@ void SimulationControlWidget::applyConfig(const SimulationConfig& cfg)
     };
 
     const QList<QWidget*> guarded = {
-        m_modeCombo, m_methodCombo, m_chargeSpin, m_spinSpin, m_optimizerCombo, m_tempSlider, m_timestepSpin,
-        m_stepsSpin, m_maxIterSpin, m_fpsLimitSpin, m_hmassSpin, m_thermostatCombo, m_couplingSpin,
+        m_modeCombo, m_methodCombo, m_basisCombo, m_chargeSpin, m_spinSpin, m_optimizerCombo, m_tempSlider,
+        m_timestepSpin, m_stepsSpin, m_maxIterSpin, m_fpsLimitSpin, m_hmassSpin, m_thermostatCombo, m_couplingSpin,
         m_andersenProbSpin, m_noseChainSpin, m_gpuCombo, m_writeTrjCheck, m_perfCheck,
         m_convergenceSpin, m_energyConvergenceSpin, m_optKeepParamsCheck, m_freezeCombo, m_freezeEdit,
         m_rattleCombo, m_rattle12Check,
@@ -2050,6 +2078,15 @@ void SimulationControlWidget::applyConfig(const SimulationConfig& cfg)
     // Monte Carlo is disabled in the combo, so a stored "mc" is shown as it is but cannot start.
     selectData(m_modeCombo, static_cast<int>(cfg.mode));
     rebuildMethodCombo(cfg.method);
+    {
+        const QString basis = cfg.basis.isEmpty() ? methodcatalog::defaultBasis() : cfg.basis;
+        int b = m_basisCombo->findData(basis);
+        if (b < 0) {   // a name this panel does not list (from a newer lesson): keep it selectable
+            m_basisCombo->addItem(basis, basis);
+            b = m_basisCombo->count() - 1;
+        }
+        m_basisCombo->setCurrentIndex(b);
+    }
     m_chargeSpin->setValue(cfg.charge);
     m_spinSpin->setValue(cfg.spin);
     if (m_optimizerCombo->findData(cfg.optimizer) >= 0)

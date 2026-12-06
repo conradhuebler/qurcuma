@@ -66,6 +66,7 @@ QJsonObject simConfigToJson(const SimulationConfig& cfg)
     o["mode"] = modeToString(cfg.mode);
     o["method"] = cfg.method;
     o["optimizer"] = cfg.optimizer;
+    o["basis"] = cfg.basis;
     o["temperature"] = cfg.temperature;
     o["timestep"] = cfg.timestep;
     o["steps"] = cfg.steps;
@@ -154,6 +155,7 @@ SimulationConfig simConfigFromJson(const QJsonObject& o)
     cfg.mode = modeFromString(o.value("mode").toString(modeToString(cfg.mode)));
     cfg.method = o.value("method").toString(cfg.method);
     cfg.optimizer = o.value("optimizer").toString(cfg.optimizer);
+    cfg.basis = o.value("basis").toString(cfg.basis);
     cfg.temperature = o.value("temperature").toDouble(cfg.temperature);
     cfg.timestep = o.value("timestep").toDouble(cfg.timestep);
     cfg.steps = o.value("steps").toInt(cfg.steps);

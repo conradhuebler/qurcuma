@@ -1,19 +1,23 @@
 // orbitalgrid.h - Molecular orbitals and electron density on a cubic grid
 // Copyright (C) 2015 - 2026 Conrad Hübler <Conrad.Huebler@gmx.net>
 //
-// Claude Generated 2026. Evaluates the LCAO orbitals of a wfn::Wavefunction:
+// Claude Generated 2026. Evaluates the LCAO orbitals of a wfn::Wavefunction in its general form
+// (wavefunction.h): cartesian Gaussians of any angular momentum plus the file's transform T,
 //
-//   phi_mu(r)  = Y_lm(r - R_A) * sum_k c_k exp(-a_k |r - R_A|^2)       (AO on atom A, Bohr)
-//   psi_i(r)   = sum_mu C_mu,i phi_mu(r)                                (MO i)
-//   rho(r)     = sum_i f_i |psi_i(r)|^2                                 (valence density, e/Bohr^3)
+//   phi_i(r)   = (x-X)^lx (y-Y)^ly (z-Z)^lz sum_k c_k exp(-a_k |r - R|^2)   (cartesian function, Bohr)
+//   psi_m(r)   = sum_j C_jm AO_j(r) = sum_i C'_im phi_i(r),  C' = T C       (MO m, one spin channel)
+//   rho(r)     = sum_m f_m |psi_m(r)|^2                                    (e/Bohr^3)
 //
-// Angular parts (real, unnormalised Cartesian forms; the radial coefficients carry the
-// normalisation of x^l exp(-a r^2), so these combinations are unit-normalised, curcuma
-// xtb_ao_utils.hpp dtrafo):
-//   s: 1;  p: y, z, x;  d: sqrt3 xy, sqrt3 yz, z^2 - (x^2 + y^2)/2, sqrt3 xz, sqrt3/2 (x^2 - y^2)
+// T carries the angular combinations: for GFN files the spherical d forms of curcuma's
+// xtb_ao_utils.hpp (built by the reader), for native QM files the file's cartesian-to-spherical
+// transform (real solid harmonics of curcuma qm_integrals.cpp buildSphericalTransform).
+// Open shell: rho_alpha, rho_beta, the total density rho_alpha + rho_beta and the spin density
+// rho_alpha - rho_beta.
 //
-// Screening: a shell is skipped at points farther than its cutoff radius, where every primitive
-// times r^l has dropped below kScreenThreshold. Work is split over z planes on std::threads.
+// Cost: cartesian functions that share centre, exponents and contraction shape (the components of
+// one shell) share one radial sum. A group is skipped at points farther than its cutoff radius, where
+// every primitive times r^L has dropped below kScreenThreshold. Work is split over z planes on
+// std::threads.
 #pragma once
 
 #include "wavefunction.h"
@@ -24,7 +28,9 @@
 
 namespace wfn {
 
-/// Bohr radius in Angstrom (CODATA 2014 value curcuma's global.h uses).
+/// Bohr radius in Angstrom (CODATA 2014 value curcuma's global.h uses for GFN; native QM converts
+/// with CODATA 2018 0.529177210903 Angstrom, units.h: a relative difference of 2e-11, below every
+/// tolerance here).
 constexpr double kAngstromPerBohr = 0.52917721092;
 /// Value below which a primitive is treated as zero for screening.
 constexpr double kScreenThreshold = 1e-10;
@@ -40,44 +46,63 @@ struct Grid {
     double volumeElement() const { return spacing * spacing * spacing; }
 };
 
+/// Which density evaluateDensity computes. Restricted files: Alpha and Beta are half the total,
+/// Spin is zero.
+enum class DensityKind { Total, Alpha, Beta, Spin };
+
 /// Box around all atoms plus @p marginBohr on each side, spacing @p spacingBohr.
 Grid makeGrid(const Wavefunction& wf, double spacingBohr, double marginBohr);
 
 /**
- * @brief AO values at a point with distance screening (Claude Generated 2026).
+ * @brief Values of the cartesian functions at a point, with distance screening (Claude Generated 2026).
  *
- * Construction precomputes the atom centres in Bohr, the AO offset and the cutoff radius of each
- * shell. evaluate() is const and thread-safe.
+ * Construction groups the cartesian functions by shared radial part and precomputes centres in
+ * Bohr and cutoff radii. evaluate() is const and thread-safe.
  */
 class BasisEvaluator
 {
 public:
     explicit BasisEvaluator(const Wavefunction& wf);
 
-    int aoCount() const { return m_nao; }
-    /// Fill @p ao (size aoCount) with phi_mu(r) for r in Bohr; @p active receives the indices of
-    /// the AOs that were not screened out (the others are left untouched, callers read only active).
-    void evaluate(const double r[3], std::vector<double>& ao, std::vector<int>& active) const;
+    int functionCount() const { return m_count; }
+    int groupCount() const { return int(m_groups.size()); }
+    /// Fill @p values (size functionCount) with phi_i(r) for r in Bohr; @p active receives the
+    /// indices that were not screened out (the others are left untouched, callers read only active).
+    void evaluate(const double r[3], std::vector<double>& values, std::vector<int>& active) const;
 
 private:
-    struct ShellData {
+    struct Member {
+        int index = 0;
+        int lx = 0, ly = 0, lz = 0;
+        double scale = 1.0;   ///< coefficients of this function = scale * the group's
+    };
+    struct Group {
         std::array<double, 3> centre;
         double cutoff2 = 0.0;
-        int l = 0;
-        int aoOffset = 0;
+        int lmax = 0;
         std::vector<double> exponents;
         std::vector<double> coefficients;
+        std::vector<Member> members;
     };
-    std::vector<ShellData> m_shells;
-    int m_nao = 0;
+    std::vector<Group> m_groups;
+    int m_count = 0;
 };
 
-/// psi_mo on @p grid (1/Bohr^1.5). Empty result when cancelled or @p mo is out of range.
-std::vector<float> evaluateOrbital(const Wavefunction& wf, const Grid& grid, int mo,
-    const std::atomic<bool>* cancel = nullptr, int threads = 0);
+/// C'_i = sum_j T_ij C_j of MO @p mo of a channel: its coefficients over the cartesian functions.
+/// Empty when @p mo is out of range.
+std::vector<double> cartesianCoefficients(const Wavefunction& wf, int mo, bool beta = false);
 
-/// rho = sum_i f_i |psi_i|^2 on @p grid (e/Bohr^3). Empty result when cancelled.
+/// psi_mo at one point (Bohr), for checks; 0 when @p mo is out of range.
+double orbitalValue(const Wavefunction& wf, int mo, bool beta, const double r[3]);
+
+/// psi_mo of a channel (@p beta false: restricted or alpha) on @p grid (1/Bohr^1.5). Empty result
+/// when cancelled or @p mo is out of range.
+std::vector<float> evaluateOrbital(const Wavefunction& wf, const Grid& grid, int mo,
+    const std::atomic<bool>* cancel = nullptr, int threads = 0, bool beta = false);
+
+/// rho of @p kind (sum f_m |psi_m|^2 over the occupied MOs of the channels) on @p grid
+/// (e/Bohr^3). Empty result when cancelled.
 std::vector<float> evaluateDensity(const Wavefunction& wf, const Grid& grid,
-    const std::atomic<bool>* cancel = nullptr, int threads = 0);
+    const std::atomic<bool>* cancel = nullptr, int threads = 0, DensityKind kind = DensityKind::Total);
 
 }  // namespace wfn

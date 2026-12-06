@@ -565,6 +565,7 @@ private:
     /// depends on it (surfaces, charges).
     void onStructureMaybeChanged();
     std::shared_ptr<const wfn::Wavefunction> m_wavefunction;
+    QString m_wfnJobBasis;   ///< Claude Generated 2026 - basis of the running native QM orbital job (empty for GFN)
     QVector3D m_wavefunctionOffset;
     bool m_wavefunctionShownMatches = false;
     OrbitalDock* m_orbitalDock = nullptr;

@@ -5,6 +5,7 @@
 #include "curcumajob.h"
 
 #include "core/loghub.h"
+#include "methodcatalog.h"
 #include "moleculebridge.h"
 #include "wavefunction/wavefunction.h"
 
@@ -220,9 +221,12 @@ private:
     ///
     /// Claude Generated 2026. The path must be absolute: a relative wf_save goes into curcuma's
     /// BMT output directory, i.e. a timestamped folder in the user's project. Controller keys
-    /// read: method (gfn1|gfn2), wf_save (absolute path, .json or .cbor), wf_restart (optional,
-    /// an earlier state file as the start guess -- the hook for warm starts), scf_max_iterations. Charge and spin
-    /// travel on the molecule, as for the interactive MD.
+    /// read: method (gfn1|gfn2, or a native ab-initio QM method: hf, hf-3c, lda, pbe, b3lyp, tpss,
+    /// scan and the -d4 names, methodcatalog::writesWavefunction), wf_save (absolute path, .json or
+    /// .cbor), wf_restart (optional, an earlier state file as the start guess -- the hook for warm
+    /// starts), scf_max_iterations; native QM also basis (default curcuma's def2-SVP) and threads
+    /// (default 1 in curcuma's qm module, so the caller passes the core count). Charge and spin
+    /// travel on the molecule, as for the interactive MD; for native QM spin > 0 means UHF/UKS.
     void runWavefunction(CurcumaJobResult& result)
     {
         if (m_request.atoms.isEmpty()) {
@@ -231,10 +235,12 @@ private:
         }
         const QJsonObject global = m_request.controller;
         const QString method = global.value(QStringLiteral("method")).toString(QStringLiteral("gfn2")).toLower();
-        if (method != QLatin1String("gfn2") && method != QLatin1String("gfn1")) {
-            result.error = QStringLiteral("orbitals need gfn1 or gfn2, not \"%1\"").arg(method);
+        if (!methodcatalog::writesWavefunction(method)) {
+            result.error = QStringLiteral("orbitals need a method that writes a wavefunction (gfn1, gfn2, hf, "
+                                         "hf-3c, lda, pbe, b3lyp, tpss, scan, -d4 variants), not \"%1\"").arg(method);
             return;
         }
+        const bool nativeQm = method != QLatin1String("gfn2") && method != QLatin1String("gfn1");
         const QString path = global.value(QStringLiteral("wf_save")).toString();
         if (path.isEmpty() || !QFileInfo(path).isAbsolute()) {
             result.error = QStringLiteral("wf_save needs an absolute path (a relative one lands in a "
@@ -259,6 +265,14 @@ private:
         const QString restart = global.value(QStringLiteral("wf_restart")).toString();
         if (!restart.isEmpty())
             controller["wf_restart"] = restart.toStdString();
+        QString basis;
+        if (nativeQm) {
+            // QMMethod::engineConfig merges the top level below the "qm" scope, so flat keys reach the engine.
+            basis = global.value(QStringLiteral("basis")).toString();
+            if (!basis.isEmpty() && method != QLatin1String("hf-3c"))   // HF-3c is defined with MINIX
+                controller["basis"] = basis.toStdString();
+            controller["threads"] = global.value(QStringLiteral("threads")).toInt(1);
+        }
 
         curcuma::Molecule molecule = toMolecule(m_request.atoms);
         molecule.setCharge(m_request.charge);
@@ -273,6 +287,9 @@ private:
 
         QJsonObject data;
         data.insert(QStringLiteral("method"), method);
+        if (nativeQm)
+            data.insert(QStringLiteral("basis"), method == QLatin1String("hf-3c") ? QStringLiteral("MINIX")
+                                                 : basis.isEmpty() ? QStringLiteral("def2-SVP") : basis);
         data.insert(QStringLiteral("atom_count"), m_request.atoms.size());
         data.insert(QStringLiteral("charge"), m_request.charge);
         data.insert(QStringLiteral("spin"), m_request.spin);
@@ -294,8 +311,8 @@ private:
         }
         if (!QFileInfo::exists(path)) {
             result.error = QStringLiteral("%1 finished (E = %2 Eh), but curcuma wrote no wavefunction "
-                                          "file to %3; this curcuma probably lacks wf_save "
-                                          "(branch feature/wavefunction-restart)")
+                                          "file to %3; this curcuma probably lacks wf_save for it "
+                                          "(GFN: feature/wavefunction-restart, native QM: devel/methods 18141b7c or later)")
                                .arg(method.toUpper()).arg(energy, 0, 'f', 8).arg(path);
             return;
         }
@@ -314,6 +331,8 @@ private:
         data.insert(QStringLiteral("scf_iterations"), wf->scfIterations);
         data.insert(QStringLiteral("has_orbitals"), wf->hasOrbitals());
         data.insert(QStringLiteral("electrons"), wf->electrons);
+        data.insert(QStringLiteral("basis_functions"), wf->aoCount());
+        data.insert(QStringLiteral("restricted"), wf->restricted);
         result.results = data;
         result.wavefunction = std::move(wf);
         result.ok = true;

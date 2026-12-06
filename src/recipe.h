@@ -32,13 +32,13 @@ struct SimulationRecipe {
 
 namespace recipes {
 
-/// simConfigToJson() keys a recipe leaves alone: the system (method, charge, spin,
+/// simConfigToJson() keys a recipe leaves alone: the system (method, basis, charge, spin,
 /// topology mode), the machine (GPU) and working preferences (speed, performance
 /// output, trajectory file, keeping parameters while dragging).
 inline const QStringList& keptKeys()
 {
     static const QStringList keys = {
-        QStringLiteral("method"), QStringLiteral("charge"), QStringLiteral("spin"),
+        QStringLiteral("method"), QStringLiteral("basis"), QStringLiteral("charge"), QStringLiteral("spin"),
         QStringLiteral("topologyMode"), QStringLiteral("gpu"), QStringLiteral("fpsLimit"),
         QStringLiteral("performanceAnalysis"), QStringLiteral("performanceInterval"),
         QStringLiteral("writeTrajectory"), QStringLiteral("optKeepParameters"),

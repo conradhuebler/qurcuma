@@ -60,18 +60,21 @@ void WavefunctionWorker::compute(WavefunctionWorker::Request request)
     }
 
     const bool cached = m_fieldSource == request.wavefunction && m_fieldOrbital == request.orbital
+        && m_fieldBeta == request.beta && m_fieldDensity == request.density
         && m_fieldSpacing == spacing && m_fieldMargin == margin && m_field.size() == grid.size();
     if (!cached) {
         m_field.clear();
         m_fieldSource.reset();
         std::vector<float> field = request.orbital >= 0
-            ? wfn::evaluateOrbital(*wf, grid, request.orbital, &m_cancel)
-            : wfn::evaluateDensity(*wf, grid, &m_cancel);
+            ? wfn::evaluateOrbital(*wf, grid, request.orbital, &m_cancel, 0, request.beta)
+            : wfn::evaluateDensity(*wf, grid, &m_cancel, 0, request.density);
         if (field.empty())
             return;  // cancelled: a newer request follows
         m_field = std::move(field);
         m_fieldSource = request.wavefunction;
         m_fieldOrbital = request.orbital;
+        m_fieldBeta = request.beta;
+        m_fieldDensity = request.density;
         m_fieldSpacing = spacing;
         m_fieldMargin = margin;
     }
@@ -82,7 +85,8 @@ void WavefunctionWorker::compute(WavefunctionWorker::Request request)
     const float iso = float(request.isovalue);
     const wfn::Mesh a = wfn::extractIsosurface(m_field, grid, iso, 1.0f, offset);
     wfn::Mesh b;
-    if (request.orbital >= 0)
+    // Signed fields get a second surface for the negative value: orbitals and the spin density.
+    if (request.orbital >= 0 || request.density == wfn::DensityKind::Spin)
         b = wfn::extractIsosurface(m_field, grid, iso, -1.0f, offset);
 
     Result r;

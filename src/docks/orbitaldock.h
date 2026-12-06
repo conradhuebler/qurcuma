@@ -4,7 +4,8 @@
 // (curcuma state file, `-wf_save`) or of one computed in process. Top box: source and status,
 // "Recalculate" (sets the Calculation panel to Single point + Orbitals with the method shown here
 // and runs it; the dock has no method choice of its own since Dec 2026), Save State File, charge
-// and unpaired electrons as the panel holds them. Lists the MOs (energy, occupation, HOMO/LUMO), chooses orbital or density,
+// and unpaired electrons as the panel holds them. Lists the MOs (energy, occupation, HOMO/LUMO; open
+// shell: alpha or beta), chooses orbital or density (open shell: total, spin, alpha, beta),
 // isovalue, grid spacing, colours and opacity. Holds no data of its own beyond the list it shows:
 // MainWindow owns the wavefunction, the worker and the scene, and acts on the signals here.
 //
@@ -16,11 +17,14 @@
 #include <QColor>
 #include <QDockWidget>
 
+#include <vector>
+
 namespace wfn {
 struct Wavefunction;
 }
 
 class QCheckBox;
+class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QPushButton;
@@ -49,6 +53,9 @@ public:
     /// Method of the wavefunction shown ("gfn2"/"gfn1"), which Recalculate repeats; empty before one.
     QString calculationMethod() const { return m_method; }
     void setCalculationMethod(const QString& method);
+    /// Basis set of the wavefunction shown (native QM), which Recalculate repeats; empty for GFN.
+    QString calculationBasis() const { return m_basis; }
+    void setCalculationBasis(const QString& basis) { m_basis = basis; }
     /// Charge and unpaired electrons the next calculation uses (read-only here: the Simulation
     /// panel holds them, so MD, optimisation and orbitals see the same system).
     void setChargeSpin(int charge, int spin);
@@ -60,6 +67,10 @@ public:
     void setCanSave(bool canSave);
 
     int currentOrbital() const;          ///< -1 = electron density
+    /// Claude Generated 2026 - open shell: the MO list shows the beta orbitals.
+    bool currentBeta() const;
+    /// Which density: 0 total, 1 alpha, 2 beta, 3 spin (alpha - beta) = wfn::DensityKind order.
+    int densityKind() const;
     double isovalue() const;
     double spacingAngstrom() const;
     bool surfacesShown() const;
@@ -81,8 +92,17 @@ signals:
 
 private:
     void updateModeControls();
+    void fillTable(bool beta);
 
     QString m_method;
+    QString m_basis;
+    // MO energies and occupations per channel, for the list (alpha = restricted when not open shell)
+    std::vector<double> m_energies[2], m_occupations[2];
+    int m_homo[2] = { -1, -1 };
+    bool m_openShell = false;
+    QComboBox* m_channelCombo = nullptr;
+    QComboBox* m_densityCombo = nullptr;
+    QWidget* m_channelRow = nullptr;
     QLabel* m_chargeSpinLabel = nullptr;
     QPushButton* m_calcButton = nullptr;
     QPushButton* m_saveButton = nullptr;

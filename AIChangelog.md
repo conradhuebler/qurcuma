@@ -2,6 +2,15 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - Orbitale und Dichte für curcumas Ab-initio-Methoden (WP wavefunction, Phase 3)
+
+- **Single Point mit HF, HF-3c, LDA, PBE(-D4), B3LYP(-D4), TPSS(-D4), SCAN(-D4)** zeigt Orbitale und Elektronendichte wie GFN (🤖, ⚙️): nur für den Single Point; Basissatz unter How ▸ Advanced (curcumas 14 eingebaute Namen, Standard def2-SVP); Rechnung mit allen Kernen. Recalculate wiederholt Methode und Basis.
+- **Leser und Gitter allgemein**: kartesische Gaussfunktionen beliebiger Drehimpulse (s bis g) plus die Transformation der Datei; GFN-Dateien gehen in dieselbe Form (`src/wavefunction/`). Fehlermeldungen nennen den fehlenden Block.
+- **Offene Schale** (UHF/UKS über ungepaarte Elektronen): α- und β-Orbitale, Dichte gesamt, α, β und Spindichte (zwei Vorzeichen). TPSS/SCAN lehnt curcuma für offene Schalen ab; das Panel warnt vorher.
+- **Größenwarnung** beim Start ab etwa 350 Basisfunktionen; Stop verwirft nur das Ergebnis (curcumas SCF lässt sich nicht anhalten).
+- **Export geprüft**: unabhängiges numpy-Skript auf 15 Dateien (C^T S C − 1 ≤ 1,2e-12, tr(PS) = Elektronen, gespeicherte Dichte = Orbitale); keine Unstimmigkeit in curcumas Export. `test_wavefunction` mit 5 QM-Dateien (ψ und ρ gegen numpy), `test_curcumajob` (HF, UB3LYP, TPSS-Ablehnung), GUI headless (Koffein HF/B3LYP, Wasser-Kation, GFN2 unverändert). Nicht geprüft: Aussehen durch den Operator, GPU, größere Moleküle.
+- **Methodenkatalog korrigiert**: `hf-3c` ist in diesem curcuma die native Methode, nicht ORCA.
+
 ## Dezember 2026 - Lösungsmittelboxen mit Zieldichte
 
 - **Füllen bis zur Zieldichte** (Structure ▸ Fill Container…, LLM `fill_container`): die Dichte bezieht sich auf den ganzen Containerinhalt, dieselbe Zahl, die die MD meldet. Was zufällig nicht hineinpasst, schiebt eine Starrkörper-Relaxation (Packmols Überlappungsfunktion) zurecht; so erreichen auch Benzol und Cyclohexan ihre Flüssigdichte, die das zufällige Einsetzen allein nur zu 50–80 % schaffte.

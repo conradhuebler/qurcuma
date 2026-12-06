@@ -6807,7 +6807,14 @@ void MainWindow::showWavefunction(std::shared_ptr<const wfn::Wavefunction> wavef
             title.isEmpty() ? QFileInfo(m_wavefunction->source).fileName() : title);
         m_orbitalDock->setStructureMatches(m_wavefunctionShownMatches);
         m_orbitalDock->setCanSave(QFileInfo::exists(m_wavefunction->source));
-        m_orbitalDock->setCalculationMethod(m_wavefunction->method);  // "Calculate" repeats it
+        // Recalculate repeats method and basis. A file names the functional; HF/MINIX is HF-3c's
+        // orbital part (the job's own method key, with -d4, is set after this by the job handler).
+        const wfn::Wavefunction& w = *m_wavefunction;
+        const QString key = !w.isQm() ? w.method
+            : (w.functional == QLatin1String("hf") && w.basisName.compare(QLatin1String("MINIX"), Qt::CaseInsensitive) == 0)
+                ? QStringLiteral("hf-3c") : w.functional;
+        m_orbitalDock->setCalculationMethod(key);
+        m_orbitalDock->setCalculationBasis(w.isQm() ? w.basisName : QString());
         if (m_wfnJobId.isEmpty())
             m_orbitalDock->setCalculationStatus(QString());  // an older run's line; the job handler sets its own after this
         m_orbitalDock->show();
@@ -6879,12 +6886,18 @@ void MainWindow::requestSurfaces()
     request.id = ++m_surfaceRequestId;
     request.wavefunction = m_wavefunction;
     request.orbital = orbital;
+    request.beta = m_orbitalDock->currentBeta();
+    request.density = static_cast<wfn::DensityKind>(m_orbitalDock->densityKind());
     request.isovalue = m_orbitalDock->isovalue();
     request.spacingAngstrom = m_orbitalDock->spacingAngstrom();
     request.offset = m_wavefunctionOffset;
     m_wavefunctionWorker->supersede(request.id);
-    m_orbitalDock->setStatus(orbital >= 0 ? tr("Computing orbital %1 ...").arg(orbital + 1)
-                                          : tr("Computing the electron density ..."));
+    static const char* densityNames[] = { QT_TR_NOOP("electron density"), QT_TR_NOOP("alpha density"),
+        QT_TR_NOOP("beta density"), QT_TR_NOOP("spin density") };
+    m_orbitalDock->setStatus(orbital >= 0
+            ? (m_wavefunction->restricted ? tr("Computing orbital %1 ...").arg(orbital + 1)
+                                          : tr("Computing %1 orbital %2 ...").arg(request.beta ? tr("beta") : tr("alpha")).arg(orbital + 1))
+            : tr("Computing the %1 ...").arg(tr(densityNames[int(request.density)])));
     QMetaObject::invokeMethod(m_wavefunctionWorker, "compute", Qt::QueuedConnection,
         Q_ARG(WavefunctionWorker::Request, request));
 }
@@ -7101,14 +7114,16 @@ void MainWindow::recalculateOrbitals()
         statusBar()->showMessage(tr("A calculation is running in the Calculation panel: stop it first."), 4000);
         return;
     }
-    // The method of the orbitals shown (Recalculate repeats it), else the panel's when it writes
-    // orbitals, else GFN2.
+    // The method (and basis) of the orbitals shown (Recalculate repeats them), else the panel's
+    // method when it writes orbitals, else GFN2.
     QString method = m_orbitalDock ? m_orbitalDock->calculationMethod() : QString();
-    if (method != QLatin1String("gfn1") && method != QLatin1String("gfn2")) {
+    QString basis = m_orbitalDock ? m_orbitalDock->calculationBasis() : QString();
+    if (!methodcatalog::writesWavefunction(method)) {
         const QString panel = m_simulationControlWidget->method();
-        method = (panel == QLatin1String("gfn1") || panel == QLatin1String("gfn2")) ? panel : QStringLiteral("gfn2");
+        method = methodcatalog::writesWavefunction(panel) ? panel : QStringLiteral("gfn2");
+        basis.clear();   // keep the panel's basis
     }
-    m_simulationControlWidget->setTask(SimulationConfig::Mode::SinglePoint, method);
+    m_simulationControlWidget->setTask(SimulationConfig::Mode::SinglePoint, method, basis);
     if (m_simulationDock) {
         m_simulationDock->show();
         m_simulationDock->raise();
@@ -7153,10 +7168,14 @@ void MainWindow::startWavefunctionCalculation(const SimulationConfig& cfg)
         return;
     }
     const QString methodKey = cfg.method.toLower();
-    if (methodKey != QLatin1String("gfn1") && methodKey != QLatin1String("gfn2")) {
-        fail(tr("Orbitals need GFN1-xTB or GFN2-xTB, not %1.").arg(cfg.method));
+    const methodcatalog::MethodInfo* info = methodcatalog::find(methodKey);
+    if (!info || !info->orbitals) {
+        fail(tr("Orbitals need GFN1-xTB, GFN2-xTB or an ab-initio method (HF, DFT), not %1.").arg(cfg.method));
         return;
     }
+    // Claude Generated 2026 - native ab-initio QM: basis set (HF-3c has its own) and all cores.
+    const bool nativeQm = methodKey != QLatin1String("gfn1") && methodKey != QLatin1String("gfn2");
+    const QString basis = !nativeQm ? QString() : info->basis ? cfg.basis : QStringLiteral("MINIX");
     if (!m_wfnSessionDir) {
         m_wfnSessionDir = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/qurcuma-wfn-XXXXXX"));
         if (!m_wfnSessionDir->isValid()) {
@@ -7183,6 +7202,23 @@ void MainWindow::startWavefunctionCalculation(const SimulationConfig& cfg)
     request.controller.insert(QStringLiteral("method"), methodKey);
     request.controller.insert(QStringLiteral("wf_save"), path);
     request.controller.insert(QStringLiteral("gpu"), cfg.gpu);
+    QString sizeWarning;
+    if (nativeQm) {
+        request.controller.insert(QStringLiteral("basis"), basis);
+        // curcuma's qm module runs on 1 thread by default; the SCF is the only work of this job.
+        request.controller.insert(QStringLiteral("threads"), std::max(1, QThread::idealThreadCount()));
+        QVector<int> z;
+        for (const moldata::Atom& a : atoms)
+            z << elem::atomicNumber(a.element);
+        const int nbf = methodcatalog::estimatedBasisFunctions(basis, z);
+        // Measured (16 threads, CPU): caffeine B3LYP/def2-SVP 246 functions 6 s, def2-TZVP 494 functions 61 s.
+        if (nbf > 1000)
+            sizeWarning = tr("About %1 basis functions: this SCF can take many minutes or hours. Stop cannot "
+                             "interrupt it (it only drops the result, and a new calculation waits for it).").arg(nbf);
+        else if (nbf > 350)
+            sizeWarning = tr("About %1 basis functions: this SCF may take a minute or more. Stop cannot "
+                             "interrupt it (it only drops the result).").arg(nbf);
+    }
     QString error;
     int position = 0;
     const QString id = m_curcumaJob->start(request, &error, &position);
@@ -7191,15 +7227,19 @@ void MainWindow::startWavefunctionCalculation(const SimulationConfig& cfg)
         return;
     }
     m_wfnJobId = id;
+    m_wfnJobBasis = basis;
     m_wfnJobMethod = methodKey;
     m_wfnJobStructureName = QFileInfo(m_currentMoleculeFilePath).fileName();
     if (m_calcOrbitalsAction)
         m_calcOrbitalsAction->setEnabled(false);
+    const QString level = nativeQm && info->basis ? QStringLiteral("%1/%2").arg(info->label, basis) : info->label;
     const QString what = tr("%1 SCF with orbitals for %2 atoms (charge %3, unpaired electrons %4)")
-                             .arg(methodKey.toUpper()).arg(atoms.size()).arg(chargeText(cfg.charge)).arg(cfg.spin);
-    const QString text = position > 0
+                             .arg(level).arg(atoms.size()).arg(chargeText(cfg.charge)).arg(cfg.spin);
+    QString text = position > 0
         ? tr("%1 queued behind %2 other calculation(s) ...").arg(what).arg(position)
         : tr("%1 running ... (log in the Output panel)").arg(what);
+    if (!sizeWarning.isEmpty())
+        text += QLatin1Char('\n') + sizeWarning;
     if (m_orbitalDock) {
         m_orbitalDock->setChargeSpin(cfg.charge, cfg.spin);
         m_orbitalDock->setCalculationRunning(true);
@@ -7304,6 +7344,7 @@ void MainWindow::onWavefunctionJobFinished(const CurcumaJobResult& result)
     };
     if (!result.ok) {
         // Non-convergence arrives here as curcuma's hard error ("native SCF did not converge ...").
+        // Native QM: refusals (open shell with a meta-GGA, odd electrons without unpaired ones) come here too.
         fail(tr("%1 calculation failed: %2").arg(m_wfnJobMethod.toUpper(), result.error));
         return;
     }
@@ -7318,7 +7359,13 @@ void MainWindow::onWavefunctionJobFinished(const CurcumaJobResult& result)
         return;
     }
     const QString origin = m_wfnJobStructureName.isEmpty() ? tr("the shown structure") : m_wfnJobStructureName;
-    showWavefunction(wf, tr("%1 of %2 (calculated in qurcuma)").arg(wf->method.toUpper(), origin));
+    const QString level = wf->isQm() && !m_wfnJobBasis.isEmpty()
+        ? QStringLiteral("%1/%2").arg(m_wfnJobMethod.toUpper(), m_wfnJobBasis) : m_wfnJobMethod.toUpper();
+    showWavefunction(wf, tr("%1 of %2 (calculated in qurcuma)").arg(level, origin));
+    if (m_orbitalDock) {
+        m_orbitalDock->setCalculationMethod(m_wfnJobMethod);   // with -d4, which the file does not name
+        m_orbitalDock->setCalculationBasis(wf->isQm() ? m_wfnJobBasis : QString());
+    }
     const QJsonObject r = result.results;
     QString text = tr("E = %1 Eh, SCF converged in %2 iterations; %3 s (SCF %4 ms, state file read %5 ms)")
                        .arg(r.value(QStringLiteral("energy")).toDouble(), 0, 'f', 8)
@@ -7326,10 +7373,20 @@ void MainWindow::onWavefunctionJobFinished(const CurcumaJobResult& result)
                        .arg(result.elapsedMs / 1000.0, 0, 'f', 2)
                        .arg(r.value(QStringLiteral("scf_ms")).toDouble(), 0, 'f', 0)
                        .arg(r.value(QStringLiteral("read_ms")).toDouble(), 0, 'f', 0);
-    const int homo = wf->homoIndex();
-    QString gap;
-    if (homo >= 0 && homo + 1 < int(wf->energies.size()))
-        gap = tr("HOMO-LUMO gap %1 eV").arg((wf->energies[size_t(homo + 1)] - wf->energies[size_t(homo)]) * 27.211386245988, 0, 'f', 3);
+    if (wf->isQm())
+        text += tr("; %1 basis functions").arg(wf->aoCount());
+    QStringList gaps;
+    for (bool beta : { false, true }) {
+        if (beta && wf->restricted)
+            continue;
+        const wfn::OrbitalSet& set = wf->channel(beta);
+        const int homo = wf->homoIndex(beta);
+        if (homo >= 0 && homo + 1 < int(set.energies.size()))
+            gaps << tr("%1HOMO-LUMO gap %2 eV")
+                        .arg(wf->restricted ? QString() : beta ? tr("beta ") : tr("alpha "))
+                        .arg((set.energies[size_t(homo + 1)] - set.energies[size_t(homo)]) * 27.211386245988, 0, 'f', 3);
+    }
+    const QString gap = gaps.join(QStringLiteral(", "));
     if (!wf->hasOrbitals())
         text += tr("\nNo orbitals in the result (spin-polarised SCF?): only the charges can be used.");
     if (m_orbitalDock)
@@ -7337,7 +7394,7 @@ void MainWindow::onWavefunctionJobFinished(const CurcumaJobResult& result)
     if (m_simulationControlWidget)
         m_simulationControlWidget->setSinglePointResult(gap.isEmpty() ? text : text + QLatin1Char('\n') + gap,
                                                         false, wf->hasOrbitals());
-    statusBar()->showMessage(tr("%1 orbitals ready: %2").arg(wf->method.toUpper(), text.section('\n', 0, 0)), 6000);
+    statusBar()->showMessage(tr("%1 orbitals ready: %2").arg(level, text.section('\n', 0, 0)), 6000);
 }
 
 void MainWindow::saveWavefunctionStateFile()

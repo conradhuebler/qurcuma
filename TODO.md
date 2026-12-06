@@ -4,7 +4,8 @@ Open code tasks only, at most 3 lines each. Feature wishes: `docs/ROADMAP.md`. P
 
 ## Viewer / performance
 - Performance WP P1/P2/P5/P4 open: bond detection still O(N^2) on the GUI thread every MD step; then position-only instancing, adaptive GPU quality, NCI/collisions off-thread. `docs/WP-performance.md`
-- Wavefunction: CI clones curcuma `master` (no `wf_save`); in-app orbitals work only with `feature/wavefunction-restart` until it is merged. `docs/WP-wavefunction.md`
+- Wavefunction: CI clones curcuma `master` (no `wf_save`); in-app orbitals need `feature/wavefunction-restart` (GFN) and `devel/methods` 18141b7c (native QM) until merged. `docs/WP-wavefunction.md`
+- Native QM orbitals: not tried on the GPU, above 24 atoms, with ECP elements in the GUI, or for a reopened QM state file; Stop cannot end the QM SCF (minutes for TZVP on 24 atoms). WP-wavefunction phase 3.
 - Orbital/density surfaces and the "By Charge" legend: look on screen and in the headset not confirmed by the operator; molecular charge is always 0 for the computed charges.
 
 - Accelerated wavefunction display: fast update on another orbital, another isovalue and structure changes (SCF `-gpu cuda` + `wf_restart` from the last state file, which the job already passes through; grid/mesh on GPU, cache orbitals).

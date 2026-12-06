@@ -53,6 +53,9 @@ struct SimulationConfig {
     Mode mode = Mode::MolecularDynamics;
     QString method = "gfnff";     // Energy method: gfnff / uff / gfn2 / gfn1
     QString optimizer = "ancopt";  // Opt algorithm: ancopt / lbfgspp / native_lbfgs / native_diis
+    // Claude Generated 2026 - basis set of the native ab-initio QM methods (single point with orbitals;
+    // curcuma -basis, default as curcuma's qm module). Ignored by every other method.
+    QString basis = "def2-SVP";
     // Claude Generated 2026 - curcuma primary parameters "charge" and "spin" (MD + Opt).
     // curcuma's spin counts unpaired electrons: 0 = singlet, 1 = doublet, 2 = triplet.
     int charge = 0;

@@ -83,7 +83,7 @@ public:
     void setSinglePointResult(const QString& text, bool error, bool canShowOrbitals = false);
     /// Select task and method, as the Orbitals dock's Recalculate does; @p method
     /// is selected when the task offers it. Claude Generated 2026.
-    void setTask(SimulationConfig::Mode task, const QString& method = QString());
+    void setTask(SimulationConfig::Mode task, const QString& method = QString(), const QString& basis = QString());
     /// Latest live state; step and energies are those of the last frame.
     LiveState liveState() const { return m_liveState; }
 
@@ -334,6 +334,8 @@ private:
     void updateThermostatRows();
     /// Show the GFN-FF topology row only for GFN-FF.
     void updateMethodRows();
+    /// Claude Generated 2026 - single point with a native QM method that takes a basis set.
+    bool usesBasis() const;
     void resizeEvent(QResizeEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void setRunning(bool running);
@@ -410,6 +412,7 @@ private:
 
     // --- GFN-FF topology mode ---
     QComboBox* m_topologyModeCombo = nullptr;  // "auto", "constant" or "react"
+    QComboBox* m_basisCombo = nullptr;         // native QM basis set (How ▸ Advanced, single point)
 
     // --- Reactive GFN-FF parameters (Claude Generated 2026) ---
     QGroupBox* m_reactGroup = nullptr;

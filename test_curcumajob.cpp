@@ -223,6 +223,51 @@ int main(int argc, char** argv)
                 result.results.value(QStringLiteral("read_ms")).toDouble());
         }
 
+        // Claude Generated 2026 - native ab-initio QM: all electrons, basis and threads passed through,
+        // open shell (UHF/UKS) through the molecule's spin, the meta-GGAs refuse an open shell.
+        {
+            auto qm = [&](const QString& method, const QString& basis, int charge, int spin, const QString& file) {
+                CurcumaJobRequest request;
+                request.command = QStringLiteral("wavefunction");
+                request.atoms = water();
+                request.charge = charge;
+                request.spin = spin;
+                request.controller.insert(QStringLiteral("method"), method);
+                if (!basis.isEmpty())
+                    request.controller.insert(QStringLiteral("basis"), basis);
+                request.controller.insert(QStringLiteral("threads"), 4);
+                request.controller.insert(QStringLiteral("wf_save"), session.filePath(file));
+                QString error;
+                return runJob(job, request, error);
+            };
+            const CurcumaJobResult rhf = qm(QStringLiteral("hf"), QString(), 0, 0, QStringLiteral("water-hf.cbor"));
+            const wfn::Wavefunction* wf = rhf.wavefunction.get();
+            check(rhf.ok && wf && wf->isQm() && wf->restricted && wf->hasOrbitals(),
+                QStringLiteral("hf water: native QM state file with restricted orbitals")
+                    + (rhf.ok ? QString() : QStringLiteral(" [%1]").arg(rhf.error)));
+            if (wf) {
+                check(std::abs(wf->electrons - 10.0) < 1e-9 && wf->basisName == QLatin1String("def2-SVP") && wf->aoCount() == 24,
+                    QStringLiteral("10 electrons (all-electron), curcuma's default def2-SVP, 24 AOs (%1, %2)")
+                        .arg(wf->basisName).arg(wf->aoCount()));
+                std::printf("    hf/def2-SVP water: E = %.8f Eh, SCF %.0f ms\n", rhf.results.value(QStringLiteral("energy")).toDouble(),
+                    rhf.results.value(QStringLiteral("scf_ms")).toDouble());
+            }
+            const CurcumaJobResult uks = qm(QStringLiteral("b3lyp"), QStringLiteral("def2-TZVP"), 1, 1, QStringLiteral("water-cation.cbor"));
+            wf = uks.wavefunction.get();
+            check(uks.ok && wf && !wf->restricted && wf->alpha.count() == wf->beta.count(),
+                QStringLiteral("b3lyp water cation (+1, 1 unpaired): alpha and beta orbitals")
+                    + (uks.ok ? QString() : QStringLiteral(" [%1]").arg(uks.error)));
+            if (wf) {
+                check(std::abs(wf->electrons - 9.0) < 1e-9 && wf->unpairedElectrons == 1 && wf->basisName == QLatin1String("def2-TZVP")
+                          && wf->aoCount() == 43,
+                    QStringLiteral("9 electrons, 1 unpaired, def2-TZVP reached curcuma (%1 AOs)").arg(wf->aoCount()));
+                check(wf->homoIndex(false) == 4 && wf->homoIndex(true) == 3, "alpha HOMO 5th, beta HOMO 4th orbital");
+            }
+            const CurcumaJobResult tpss = qm(QStringLiteral("tpss"), QString(), 1, 1, QStringLiteral("tpss.cbor"));
+            check(!tpss.ok && !tpss.wavefunction,
+                QStringLiteral("tpss open shell is refused by curcuma [%1]").arg(tpss.error.left(140)));
+        }
+
         // Charge travels on the molecule: H3O+ has 8 valence electrons, as water.
         {
             CurcumaJobRequest request;

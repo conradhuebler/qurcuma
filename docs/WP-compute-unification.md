@@ -61,6 +61,8 @@ Not present: a reaction-coordinate scan, an electric field, a `-freq` alias.
 
 `wf_save` with pm3, eht or gfnff is accepted without a warning and writes nothing [RUN].
 
+Update Dec 6, 2026 (curcuma `devel/methods` 18141b7c, [WP-wavefunction.md](WP-wavefunction.md) phase 3): the native ab-initio methods (hf, hf-3c, lda, pbe, b3lyp, tpss, scan, -d4 names) write `wf_save` with orbitals too and are offered for the single point; `hf-3c` is native in this curcuma (ORCA's is `orca-hf-3c`).
+
 ### Optimisers
 - Parameter `opt.optimizer` (flat `-optimizer`), default `auto`. `auto` is **always LBFGS++** (`optimizer_factory.cpp:63`). Unknown names fall back to lbfgspp with a warning. The PARAM has no `enum=`, so the registry cannot fill a combo. `OptimizerFactory::getAvailableOptimizers()` returns the list at run time.
 - [RUN] ethanol gfnff:
