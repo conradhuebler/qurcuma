@@ -2,6 +2,10 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - curcuma master 0.1.0
+
+- **`external/curcuma` auf curcuma `master` (`6c3dbb15`)**: enthält die Zustandsdatei für GFN und die nativen QM-Methoden; die CI klont denselben Stand, die Hinweise auf einen lokalen curcuma-Zweig sind entfernt. Release-Build und ctest `-L qurcuma` 18/18.
+
 ## Dezember 2026 - Orbitale und Dichte für curcumas Ab-initio-Methoden (WP wavefunction, Phase 3)
 
 - **Single Point mit HF, HF-3c, LDA, PBE(-D4), B3LYP(-D4), TPSS(-D4), SCAN(-D4)** zeigt Orbitale und Elektronendichte wie GFN (🤖, ⚙️): nur für den Single Point; Basissatz unter How ▸ Advanced (curcumas 14 eingebaute Namen, Standard def2-SVP); Rechnung mit allen Kernen. Recalculate wiederholt Methode und Basis.
