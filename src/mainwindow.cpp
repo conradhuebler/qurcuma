@@ -5804,12 +5804,19 @@ bool MainWindow::forwardDockDragEvent(QObject* obj, QEvent* event)
         drop->setDropAction(fwd.dropAction());
         drop->setAccepted(fwd.isAccepted());
     };
+    // The QPointF constructors of QDragEnterEvent/QDragMoveEvent are recent (present in Qt 6.12,
+    // missing in 6.8, the CI version); older Qt takes the QPoint ones, which are not deprecated there.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+    const QPointF dragPos = pos;
+#else
+    const QPoint dragPos = pos.toPoint();
+#endif
     if (type == QEvent::DragEnter) {
-        QDragEnterEvent fwd(pos, drop->possibleActions(), drop->mimeData(),
+        QDragEnterEvent fwd(dragPos, drop->possibleActions(), drop->mimeData(),
                             drop->buttons(), drop->modifiers());
         forward(fwd);
     } else if (type == QEvent::DragMove) {
-        QDragMoveEvent fwd(pos, drop->possibleActions(), drop->mimeData(),
+        QDragMoveEvent fwd(dragPos, drop->possibleActions(), drop->mimeData(),
                            drop->buttons(), drop->modifiers());
         forward(fwd);
     } else {
