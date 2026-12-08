@@ -142,7 +142,8 @@ set(Helper OFF CACHE BOOL "" FORCE)
 # local checkout present FetchContent is disconnected below.
 FetchContent_Declare(curcuma
     GIT_REPOSITORY https://github.com/conradhuebler/curcuma
-    GIT_TAG        master
+    # TEMPORARY: the MSVC/macOS portability branch, until it is merged into curcuma master; then back to master.
+    GIT_TAG        fix/msvc-macos-portability
     SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/external/curcuma
 )
 
@@ -1045,6 +1046,14 @@ install(TARGETS qurcuma
     BUNDLE  DESTINATION .
     RUNTIME DESTINATION .
 )
+
+# Claude Generated 2026 - MSVC builds need the VC++ runtime (msvcp140, vcruntime140) and the OpenMP
+# runtime vcomp140.dll next to qurcuma.exe; windeployqt deploys only Qt.
+if(MSVC)
+    set(CMAKE_INSTALL_OPENMP_LIBRARIES ON)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+    include(InstallRequiredSystemLibraries)
+endif()
 
 if(WIN32)
     get_target_property(QT_QMAKE_EXECUTABLE Qt6::qmake IMPORTED_LOCATION)
