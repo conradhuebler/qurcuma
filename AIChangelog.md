@@ -2,6 +2,11 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - Windows (MSVC) und macOS in der CI
+
+- **curcuma-Zweig `fix/msvc-macos-portability`** (GIT_TAG vorübergehend): Includes außerhalb von x86_64-/POSIX-Weichen, `__declspec(noinline)`, MSVC-OpenMP mit `-openmp:experimental` (simd) und OpenMP-2.0-tauglichen Schleifen, `link.h`/`dlinfo` nur unter Linux. Lauf 48128157853: Windows und Linux grün (🤖, ⚙️); macOS in Lauf 48150294558 offen.
+- **Windows-Paket**: qtquicktimeline für windeployqt (aus `fix/windows-deploy`), MSVC-Laufzeit und `vcomp140.dll` über InstallRequiredSystemLibraries. Nicht geprüft: Start auf einem echten Windows-Rechner.
+
 ## Dezember 2026 - curcuma master 0.1.0
 
 - **`external/curcuma` auf curcuma `master` (`6c3dbb15`)**: enthält die Zustandsdatei für GFN und die nativen QM-Methoden; die CI klont denselben Stand, die Hinweise auf einen lokalen curcuma-Zweig sind entfernt. Release-Build und ctest `-L qurcuma` 18/18.

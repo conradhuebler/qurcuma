@@ -29,6 +29,9 @@ Open code tasks only, at most 3 lines each. Feature wishes: `docs/ROADMAP.md`. P
 - Trajectory name: the worker's molecule has no basename, so curcuma writes `.snapshots/.trj.xyz` (hidden) in the working directory, also for local runs with "write trajectory". Give the molecule a name or set the basename.
 - Periodic step stalls of GPU GFN-FF MD on the server (urea-water: every 10th step 720 to 840 ms): cause open, work package for the GPU machine in `docs/WP-remote-step-stalls.md`.
 
+## Build / CI
+- Windows (MSVC) and macOS build against curcuma branch `fix/msvc-macos-portability` (GIT_TAG in `CMakeLists.txt`, temporary): after curcuma merges it, set GIT_TAG back to `master`. Windows package not yet started on a real Windows machine.
+
 ## Docs / repository
 - Qt3D-era docs in `docs/architecture/` (rendering-pipeline, performance-optimization, file-parsers) describe removed code; rewrite or archive.
 - 14 test sources lie in the repository root; move to `tests/` together with the CMake paths (one configure, curcuma rebuilds ~10 min).
