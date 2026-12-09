@@ -30,7 +30,7 @@ Open code tasks only, at most 3 lines each. Feature wishes: `docs/ROADMAP.md`. P
 - Periodic step stalls of GPU GFN-FF MD on the server (urea-water: every 10th step 720 to 840 ms): cause open, work package for the GPU machine in `docs/WP-remote-step-stalls.md`.
 
 ## Build / CI
-- Windows (MSVC) and macOS build against curcuma branch `fix/msvc-macos-portability` (GIT_TAG in `CMakeLists.txt`, temporary): after curcuma merges it, set GIT_TAG back to `master`. Windows package not yet started on a real Windows machine.
+- Windows package (Qt DLLs, VC++ runtime) and the macOS build of qurcuma were built in CI but never started on a real machine; the macOS CI job was cancelled without a runner twice (Dec 8).
 
 ## Docs / repository
 - Qt3D-era docs in `docs/architecture/` (rendering-pipeline, performance-optimization, file-parsers) describe removed code; rewrite or archive.

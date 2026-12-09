@@ -142,8 +142,7 @@ set(Helper OFF CACHE BOOL "" FORCE)
 # local checkout present FetchContent is disconnected below.
 FetchContent_Declare(curcuma
     GIT_REPOSITORY https://github.com/conradhuebler/curcuma
-    # TEMPORARY: the MSVC/macOS portability branch, until it is merged into curcuma master; then back to master.
-    GIT_TAG        fix/msvc-macos-portability
+    GIT_TAG        master
     SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/external/curcuma
 )
 
