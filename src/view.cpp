@@ -5621,6 +5621,9 @@ bool MoleculeViewer::setVrActive(bool on)
         m_vr = nullptr;
         return false;
     }
+    // The session falls back to "en" when the chosen translation cannot be loaded; the desktop menu
+    // and Settings follow the language the headset really shows (the connect below comes too late).
+    setVrLanguage(m_vr->language());
     connect(m_vr, &VrSession::atomPicked, this, [this](int index) {
         if (index < 0)
             clearSelection();

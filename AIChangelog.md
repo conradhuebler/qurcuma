@@ -6,6 +6,7 @@ Newest first; one line per fact. Entries from August 2026 and earlier: [docs/cha
 
 - **VR-Übersetzungen im Build**: `.qm` per `qt_add_lrelease` mit `-idbased` (Qt 6.8 braucht es für `qsTrId`); `update_vr_translations` scannt nur die VR-QML (vorher zog `update_translations` 2060 Desktop-Texte in die `.ts`); ohne Linguist-Werkzeuge bleibt VR mit Hinweis aus, statt dass Configure scheitert. Geprüft mit Qt 6.12: Configure mit und ohne LinguistTools, `.qm` per `lconvert` (135 IDs je Sprache), `.ts` nach dem Update unverändert. Nicht geprüft: Qt 6.8, Build von qurcuma, Headset.
 - **VR-Tutorial behält den Schritt**: „Tutorial“ in der Menüleiste öffnet es wieder beim aktuellen Schritt (`VrScene.resumeTutorial`), vorher begann es nach einem Abstecher in die Hilfe bei Schritt 1; nur „Start“ in der Hilfe, der Desktop und ein beendeter Durchgang fangen von vorn an. Geprüft: qmllint (keine neuen Warnungen). Nicht geprüft: Ablauf im Headset und in `spikes/vr_preview`.
+- **VR-Sprache auf dem Desktop stimmt**: fällt `VrSession::start()` mangels `.qm` auf Englisch zurück, meldet es `languageChanged`, und `setVrActive` übernimmt die echte Sprache in Menü und `Settings`. Geprüft: `vrsession.cpp`, `view.cpp` mit `-fsyntax-only` (Qt 6.12, XR an). Nicht geprüft: Link, Lauf mit fehlender `.qm`.
 
 ## Dezember 2026 - VR-Sprachen
 

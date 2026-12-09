@@ -44,7 +44,9 @@ bool VrSession::start()
     if (!m_scene)
         return false;
 
-    // Before the QML is created, so the panels open in the chosen language.
+    // Before the QML is created, so the panels open in the chosen language. install() returns "en"
+    // when the chosen .qm cannot be loaded; languageChanged then tells the listeners.
+    const QString requestedLanguage = m_language;
     m_language = VrTranslation::install(m_language);
     m_instancing = new XrSceneBridge(m_scene, this);
     m_engine = std::make_unique<QQmlEngine>();
@@ -60,6 +62,8 @@ bool VrSession::start()
         return false;
     }
     m_root->setParent(m_engine.get());
+    if (m_language != requestedLanguage)
+        emit languageChanged();
     return true;
 }
 
