@@ -78,7 +78,7 @@ A Qt-based GUI for molecular visualization, interactive simulation, and quantum 
 - Optional Qt modules, each switching a feature on when found:
   - **WebSockets**: remote computing (`USE_REMOTE`, default ON; without the module it is left out and CMake says so)
   - **Network**: LLM assistant (`USE_LLM`, default ON)
-  - **Quick 3D XR** (Qt 6.8 or newer): VR output
+  - **Quick 3D XR** (Qt 6.8 or newer) plus the Linguist tools (`lrelease`, `lupdate`; Debian/Ubuntu `qt6-l10n-tools`): VR output; without the Linguist tools VR is left out and CMake says so
 - libssh (optional): SFTP file browsing (`USE_SFTP`, default ON; switched off with a notice when libssh is not found)
 - C++17 compiler
 - Vulkan loader (optional; OpenGL fallback is automatic)

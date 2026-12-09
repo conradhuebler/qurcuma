@@ -2,6 +2,10 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - Nacharbeiten zu PR #5 (VR)
+
+- **VR-Übersetzungen im Build**: `.qm` per `qt_add_lrelease` mit `-idbased` (Qt 6.8 braucht es für `qsTrId`); `update_vr_translations` scannt nur die VR-QML (vorher zog `update_translations` 2060 Desktop-Texte in die `.ts`); ohne Linguist-Werkzeuge bleibt VR mit Hinweis aus, statt dass Configure scheitert. Geprüft mit Qt 6.12: Configure mit und ohne LinguistTools, `.qm` per `lconvert` (135 IDs je Sprache), `.ts` nach dem Update unverändert. Nicht geprüft: Qt 6.8, Build von qurcuma, Headset.
+
 ## Dezember 2026 - VR-Sprachen
 
 - **VR-Panels übersetzbar**: alle Texte als `qsTrId` mit englischem Standardtext, Qt-Übersetzungsdateien `translations/qurcuma_vr_en.ts` / `_de.ts` (135 Texte, Deutsch vollständig, in der Du-Form), eingebaut unter `:/i18n`; eine `.qm` in `translations/` neben dem Programm hat Vorrang. Sprache über Ansicht ▸ VR Language und die Zeile Sprache im View-Panel, gespeichert in `Settings`.
