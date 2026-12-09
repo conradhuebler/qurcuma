@@ -2,6 +2,11 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - Absturz der interaktiven Optimierung nach der Konvergenz
+
+- **Ursache**: ANCOpt (seit heute Standard) gibt am Ende eines Laufs sein Koordinatenobjekt frei (`m_anc.reset()`), der Neustart nach der Konvergenz (`ReinitializeKeepCalculator`) griff darauf zu (SIGSEGV, Core-Dumps von heute). Korrektur in curcuma, Branch `fix/ancopt-reinit` (`a64a87ef`), `external/curcuma` steht lokal darauf; ohne den Merge in curcuma `master` stürzt die CI-Version weiter ab.
+- **Interaktiv geht es weiter**: Bei QM-Methoden endet die Optimierung nicht mehr bei Konvergenz, sondern wartet (ohne SCF-Schleife), bis ein Atom gezogen wird, und optimiert dann von der gezogenen Struktur weiter. Test `simworker`: jeder angebotene Löser läuft im Neustart-Modus, QM wartet und setzt nach dem Ziehen fort; Stopp kommt dort aus einem zweiten Thread wie in der Anwendung.
+
 ## Dezember 2026 - Thread-Zahl wirkt auf die OpenMP-Bibliotheken
 
 - **`qurcuma::setComputeThreads`** (`src/blasthreads.h`) setzt am Anfang jeder Rechnung im Programm (SimulationWorker, CurcumaJob, Ladungs- und NCI-Worker) die OpenMP-Teamgröße des rechnenden Threads (und MKL). Vorher lief die Matrixrechnung (System-OpenBLAS, OpenMP) bei "1 Thread" mit dem OpenMP-Standard von 32 Threads: Wasser B3LYP/def2-SVP 1.55 s je MD-Schritt, jetzt 0.178 s bei CPU/Wall 1.00; GFN2 mit 231 Atomen und 8 Threads 0.41 s → 0.27 s. Test `simworker`.

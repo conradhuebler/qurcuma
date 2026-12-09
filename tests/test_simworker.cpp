@@ -35,7 +35,10 @@
 
 #include <sys/resource.h>
 
+#include <atomic>
+#include <chrono>
 #include <clocale>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 
@@ -125,11 +128,21 @@ Run runWorker(const QVector<MolAtom>& atoms, const SimulationConfig& cfg, int ti
         r.aborted = aborted;
         loop.quit();
     });
-    QTimer::singleShot(timeoutMs, &loop, [&] { worker.requestStop(); });
+    // The stop comes from another thread, as in the application: a solver that converges without an
+    // iteration never reaches the step callback that pumps this thread's events, so a QTimer would
+    // not be delivered. requestStop() is an atomic store.
+    std::atomic<bool> done { false };
+    std::thread stopper([&] {
+        for (int waited = 0; waited < timeoutMs && !done.load(); waited += 20)
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        worker.requestStop();
+    });
     const double cpu0 = cpuSeconds();
     clock.start();
     QTimer::singleShot(0, &worker, &SimulationWorker::run);
     loop.exec();
+    done = true;
+    stopper.join();
     r.wall = clock.elapsed() / 1000.0;
     r.cpu = cpuSeconds() - cpu0;
     return r;
@@ -155,7 +168,16 @@ int bench(const QStringList& args)
     cfg.fpsLimit = 100000;          // no pacing: the step time is what is measured
     cfg.optSingleShot = true;       // one optimisation, no keep-alive restarts
     cfg.writeTrajectory = false;
-    const Run r = runWorker(atoms, cfg);
+    // QURCUMA_BENCH_KEEPALIVE=<seconds>, QURCUMA_BENCH_OPTIMIZER=<name>: the interactive optimisation,
+    // which restarts itself after convergence until stopped (the path a grab needs).
+    int timeoutMs = 600000;
+    if (qEnvironmentVariableIsSet("QURCUMA_BENCH_KEEPALIVE")) {
+        cfg.optSingleShot = false;
+        timeoutMs = qEnvironmentVariableIntValue("QURCUMA_BENCH_KEEPALIVE") * 1000;
+    }
+    if (qEnvironmentVariableIsSet("QURCUMA_BENCH_OPTIMIZER"))
+        cfg.optimizer = qEnvironmentVariable("QURCUMA_BENCH_OPTIMIZER");
+    const Run r = runWorker(atoms, cfg, timeoutMs);
     // MD: frames are steps 1..n. Opt: frame 0 is the start geometry, then one frame per iteration
     // plus a final one; the first frame includes the set-up (topology, first SCF).
     const int n = r.frameMs.size();
@@ -266,13 +288,53 @@ int main(int argc, char** argv)
         check(r.error.isEmpty() && finite, QStringLiteral("HF-3c water MD: %1 frames, E = %2 Eh %3")
                                                .arg(r.energies.size()).arg(r.energies.value(r.energies.size() - 1), 0, 'f', 6).arg(r.error));
 
+        // A one-shot pass (the builder's clean-up) ends by itself ...
         c.mode = M::GeometryOptimization;
         c.steps = 50;
+        c.optSingleShot = true;
         const Run o = runWorker(w, c, 120000);
         check(o.error.isEmpty() && o.energies.size() >= 2 && !o.reason.contains(QLatin1String("stopped by the user"))
                 && o.energies.last() < -75.0,
-            QStringLiteral("HF-3c water optimisation ends by itself (no keep-alive loop for QM): %1, E = %2 Eh %3")
+            QStringLiteral("HF-3c water one-shot optimisation ends by itself: %1, E = %2 Eh %3")
                 .arg(o.reason).arg(o.energies.value(o.energies.size() - 1), 0, 'f', 6).arg(o.error));
+
+        // ... the interactive one converges, then WAITS (no restart loop re-running SCFs) and goes on
+        // when an atom is dragged. Frames are counted: none while it waits, new ones after the grab.
+        c.optSingleShot = false;
+        SimulationWorker worker;
+        worker.setMolecule(w);
+        worker.setConfig(c);
+        QEventLoop loop;
+        int frames = 0, atWait = -1, afterWait = -1;
+        QObject::connect(&worker, &SimulationWorker::frameReady, [&](SimulationFramePtr) { ++frames; });
+        QObject::connect(&worker, &SimulationWorker::finished, [&](const QString&, bool) { loop.quit(); });
+        QTimer::singleShot(4000, &loop, [&] { atWait = frames; });          // converged and waiting by now
+        QTimer::singleShot(5000, &loop, [&] { afterWait = frames; worker.injectForce(0, 0, QVector3D(0.05f, 0, 0), 0.5, 2); });
+        QTimer::singleShot(9000, &loop, [&] { worker.requestStop(); });
+        QTimer::singleShot(0, &worker, &SimulationWorker::run);
+        loop.exec();
+        check(atWait > 0 && afterWait == atWait && frames > afterWait,
+            QStringLiteral("interactive QM optimisation waits after convergence (frames %1 -> %2) and continues after a grab (%3 frames in all)")
+                .arg(atWait).arg(afterWait).arg(frames));
+    }
+
+    // --- interactive (keep-alive) optimisation with every offered solver, force field -------------
+    // ANCOpt released its coordinate object at the end of a run and the restart after convergence
+    // dereferenced it (SIGSEGV; curcuma fix/ancopt-reinit, Dec 9, 2026). Each solver converges, restarts a
+    // few times and is stopped.
+    for (const QString& solver : methodcatalog::offeredSolvers()) {
+        SimulationConfig c;
+        c.method = QStringLiteral("gfnff");
+        c.mode = M::GeometryOptimization;
+        c.optimizer = solver;
+        c.steps = 200;
+        c.fpsLimit = 1000;
+        c.optSingleShot = false;
+        c.writeTrajectory = false;
+        const Run r = runWorker(w, c, 2500);
+        check(r.error.isEmpty() && r.energies.size() >= 3 && r.reason.contains(QLatin1String("stopped by the user")),
+            QStringLiteral("keep-alive optimisation with %1 converges, restarts and stops on request: %2 frames %3")
+                .arg(solver).arg(r.energies.size()).arg(r.error));
     }
 
     // --- the basis set reaches the QM engine in MD ----------------------------------------

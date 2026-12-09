@@ -1329,11 +1329,24 @@ void SimulationWorker::runOptimization()
 
             // Claude Generated 2026 - Builder "Relax": one bounded pass, then done.
             // The keep-alive restarts below exist only for the interactive grab.
-            // Claude Generated 2026 - native ab-initio QM: also one pass. Each keep-alive restart
-            // evaluates the start point again (one SCF with gradient, seconds), so an idle restart
-            // loop at the minimum would keep the CPU busy for nothing. A grab still acts while it runs.
-            if (m_config.optSingleShot || methodcatalog::isAbInitio(m_config.method))
+            if (m_config.optSingleShot)
                 break;
+
+            // Claude Generated 2026 - native ab-initio QM: keep-alive too (interactive: the structure
+            // goes on optimising when it is dragged), but not as an idle restart loop. Each restart
+            // evaluates the start point again (one SCF with gradient, seconds), so after convergence
+            // the worker waits, with the optimiser state kept, until a force is held (a grab) or Stop,
+            // and only then starts the next cycle from the dragged geometry.
+            if (methodcatalog::isAbInitio(m_config.method) && result.iterations_performed < 2) {
+                while (!m_stopRequested.loadRelaxed()
+                       && currentInjectedForces(m_initialAtoms.size()).size() == 0) {
+                    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);  // delivers the queued grab calls
+                    QThread::msleep(50);
+                }
+                if (m_stopRequested.loadRelaxed())
+                    break;
+                // The geometry may have been changed by the grab; the next cycle re-evaluates it.
+            }
 
             // Anti-spin: when it converged in ~0 iterations (idle at the minimum,
             // no grab), throttle the restart to the FPS budget so we don't busy
