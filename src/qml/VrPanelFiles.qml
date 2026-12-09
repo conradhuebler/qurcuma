@@ -24,12 +24,14 @@ VrPanel {
         return list
     }
 
-    title: "Open structure"
+    //% "Open structure"
+    title: qsTrId("vr.files.title")
     width: 360
 
     headerItems: VrButton {
         height: 36
-        text: "Close"
+        //% "Close"
+        text: qsTrId("vr.common.close")
         onClicked: panel.closeRequested()
     }
 
@@ -79,7 +81,8 @@ VrPanel {
         Text {
             anchors.centerIn: parent
             visible: panel.entryCount === 0
-            text: "No folders or structure files here"
+            //% "No folders or structure files here"
+            text: qsTrId("vr.files.empty")
             color: Style.textDim
             font.pixelSize: Style.fontBody
         }
@@ -90,7 +93,9 @@ VrPanel {
         spacing: Style.spacing
         VrButton {
             width: 110
-            text: "▲  Up"
+            //: parent folder
+            //% "Up"
+            text: "▲  " + qsTrId("vr.files.up")
             onClicked: panel.session.up()
         }
         VrButton {
@@ -104,7 +109,8 @@ VrPanel {
             height: Style.buttonHeight
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            text: "Page " + (panel.page + 1) + " / " + panel.pageCount
+            //% "Page %1 / %2"
+            text: qsTrId("vr.files.page").arg(panel.page + 1).arg(panel.pageCount)
             color: Style.textDim
             font.pixelSize: Style.fontBody
         }

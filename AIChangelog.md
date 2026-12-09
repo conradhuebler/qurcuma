@@ -2,15 +2,21 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
-## Dezember 2026 - Lösungsmittelboxen mit Zieldichte
+## Dezember 2026 - VR-Sprachen
 
-- **Füllen bis zur Zieldichte** (Structure ▸ Fill Container…, LLM `fill_container`): die Dichte bezieht sich auf den ganzen Containerinhalt, dieselbe Zahl, die die MD meldet. Was zufällig nicht hineinpasst, schiebt eine Starrkörper-Relaxation (Packmols Überlappungsfunktion) zurecht; so erreichen auch Benzol und Cyclohexan ihre Flüssigdichte, die das zufällige Einsetzen allein nur zu 50–80 % schaffte.
-- **Nachfüllen ohne wachsende Box**: `fill_container` packt standardmäßig in den gesetzten Container; schon vorhandene Moleküle weichen als starre Körper aus, das größte (das Solut) bleibt stehen. Anzahl + Dichte ergeben einen Würfel; eine neue Box wird bei einer Dichtefüllung zur Wand, bei pbc wird periodisch gepackt.
-- **Lösungsmittel**: Methanol, Ethanol, Acetonitril, Aceton, DMSO, Chloroform, Dichlormethan, THF und Toluol neu in der Bibliothek (Kategorie Solvents, mit Wasser, Benzol, Cyclohexan), jeweils mit Flüssigdichte bei 25 °C; `list_fragments` nennt sie. Ein Molekül aus einer Datei geht ebenfalls (Dialog „From file…“, Tool `molecule_file`).
+- **VR-Panels übersetzbar**: alle Texte als `qsTrId` mit englischem Standardtext, Qt-Übersetzungsdateien `translations/qurcuma_vr_en.ts` / `_de.ts` (135 Texte, Deutsch vollständig, in der Du-Form), eingebaut unter `:/i18n`; eine `.qm` in `translations/` neben dem Programm hat Vorrang. Sprache über Ansicht ▸ VR Language und die Zeile Sprache im View-Panel, gespeichert in `Settings`.
+- **Abbruch-Erkennung im Simulation-Panel**: Flag `simulationAborted` statt Prüfung auf den englischen Anfang "Aborted" der (übersetzten) Endzeile.
+- Geprüft: Build, qmllint, Panels headless mit deutscher und englischer `.qm`. Nicht geprüft: Headset, Umschalten in laufender Sitzung, Platz der deutschen Texte in den Panels.
 
-## Dezember 2026 - Beispiel-Lessons
+## November 2026 - VR-Bedienbarkeit nach dem UX-Test
 
-- **File ▸ Lesson ▸ Example Lessons** (🤖, gebaut, in der GUI nicht geprüft): Ammoniak, Haber-Bosch, Döbereiner, H2 auf Platin, heiße Gasmischungen.
+- **VR-Fortbewegung**: Tempo-Stufen Langsam/Normal/Schnell (15/35/90 cm/s, vorher 150), Stick-Kennlinie quadratisch, sanftes Anfahren/Bremsen, Komfort-Vignette beim Gehen (`VrVignette.qml`); Plan und Befunde in [docs/WP-vr-usability.md](docs/WP-vr-usability.md).
+- **VR-Zoom am Molekül**: rechter Stick vor/zurück skaliert um die Molekülmitte, beide Grip-Tasten auseinander/zusammen ebenso.
+- **VR-Molekülgröße**: `moleculeSize` ist jetzt der Durchmesser der Hüllkugel; vorher wurde auf den Radius (`sceneExtent`) eingepasst, das Molekül war doppelt so groß wie angezeigt. Die Preview-Attrappe rechnet `sceneExtent` jetzt wie `SceneController`.
+- **VR-Layout ohne Überdeckung**: Hilfe, Tutorial und Dateibrowser neben dem Molekül; Menüleiste (Griff jetzt rechts) und Konsolen-Panels unter seiner Hüllkugel, Neigungen aus Panelhöhen berechnet.
+- **VR-Lesbarkeit**: Schriften etwa +25 %, Textgröße Normal/Groß/XL (`VrPanelHost.uiScale`); Hilfe kompakt, einzeilig.
+- **VR-Tutorial**: `VrPanelTutorial.qml`, Schritt für Schritt, hakt Schritte bei ausgeführter Geste ab; aus Menüleiste, Hilfe und Desktop (Ansicht ▸ Start VR Tutorial). Desktop-Menüs VR Movement Speed / VR Text Size, gespeichert in `Settings`.
+- Geprüft: Build, qmllint, Panels und Vignette in `spikes/vr_preview`. Nicht geprüft: Headset (Steuerung, Vignette in Stereo, Tutorial-Ablauf).
 
 ## Oktober 2026 - README und Docs
 

@@ -14,6 +14,7 @@ QtObject {
     property bool simulationActive: false
     property bool simulationPaused: false
     property string simulationMessage: ""
+    property bool simulationAborted: false
     property string simulationMode: ""
     property string structureFile: "caffeine.xyz"
     property string structureTitle: "Caffeine"
@@ -30,6 +31,12 @@ QtObject {
     property string currentDir: "/home/user/structures"
     property var entries: []
     property bool handInput: stateName === "hands"   // layout within arm's reach (Claude Generated 2026)
+    /// Comfort (Claude Generated 2026): Style.walkSpeeds / Style.textScales index; state "large" = 1
+    property int walkSpeedLevel: 1
+    // Language choice of the View panel; the preview shows it but loads no translation.
+    property var languages: [ { code: "en", name: "English" }, { code: "de", name: "Deutsch" } ]
+    property string language: "en"
+    property int textSizeLevel: stateName === "large" ? 1 : stateName === "xlarge" ? 2 : 0
 
     // ---- VrSession signals (callable from the panels, as on the C++ object) ---------------------
     signal command(string name)
@@ -37,6 +44,7 @@ QtObject {
     signal fileRequested(string path)
     signal grabForce(int source, int atomIndex, vector3d displacement)
     signal grabReleased(int source)
+    signal tutorialRequested()
 
     readonly property var tree: ({
         "/home/user": ["structures/"],
@@ -83,7 +91,7 @@ QtObject {
         else if (name === "grabUp") grabStrength *= 1.25
         else if (name === "grabDown") grabStrength *= 0.8
         else if (name === "simStartMD" || name === "simStartOpt") {
-            simulationActive = true; simulationPaused = false; simulationMessage = ""
+            simulationActive = true; simulationPaused = false; simulationMessage = ""; simulationAborted = false
             simulationMode = name === "simStartMD" ? "md" : "opt"
         } else if (name === "simPause") simulationPaused = !simulationPaused
         else if (name === "simStop") {
@@ -109,6 +117,7 @@ QtObject {
             temperature = 350; systemTemperature = 342; selectionText = "N #3"; grabStrength = 0.156
         } else if (stateName === "aborted") {
             simulationMessage = "Aborted: the temperature ran away (above 5000 K)."
+            simulationAborted = true
         }
     }
 }

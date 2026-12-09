@@ -21,6 +21,7 @@ Feature wishes and long-term direction. Open code tasks are in `TODO.md`. The ph
 - [x] **Recent Files Menu** - Quick access to last opened calculations (Phase 1 - Tracks directories with date grouping)
 - [x] **Workspace Profiles** - Save/load UI layouts and preferences (Iteration 2 - Complete with capture/restore)
 - [x] **Keyboard Shortcut Customization** - User-definable shortcuts (Phase 1 & 3 - 1-4, +/-, </>, Ctrl+0, Ctrl+F, Ctrl+Shift+S/O)
+- [ ] **Translations** - VR panels done (English, German; [vr.md](architecture/vr.md)). Next: Ukrainian and Russian for VR (add a `.ts` to `qt_add_translations`); the desktop UI (~1800 `tr()` strings already marked, no `.ts` yet; widgets need a `LanguageChange` handler for a live switch, else apply at restart)
 
 ---
 

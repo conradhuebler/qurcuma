@@ -3,7 +3,7 @@
 // live thermostat target (VrTemperatureSlider, the dock's slider with its min/max) and the grab strength, with the run state as in the dock (Running, Paused,
 // Finished, Aborted) and the last run's end line ("Finished: ..." / "Aborted: ...").
 //   session: VrSession (or MockVr): simulationActive, simulationPaused, simulationMessage,
-//            simulationMode, temperature, temperatureMin/Max, method, grabStrength, handInput, command()
+//            simulationAborted, simulationMode, temperature, temperatureMin/Max, method, grabStrength, handInput, command()
 import QtQuick
 import "VrStyle.js" as Style
 
@@ -16,12 +16,28 @@ VrPanel {
 
     readonly property bool active: session.simulationActive
     readonly property string message: session.simulationMessage
-    /// The Simulation dock's states: Running, Paused, and after a run Finished or Aborted.
+    /// The Simulation dock's states: Running, Paused, and after a run Finished or Aborted. A key, not
+    /// shown: runStateText is the translated label.
     readonly property string runState: active ? (session.simulationPaused ? "Paused" : "Running")
-                                     : message.indexOf("Aborted") === 0 ? "Aborted"
+                                     : session.simulationAborted ? "Aborted"
                                      : message !== "" ? "Finished" : "Idle"
+    readonly property string runStateText: runState === "Running"
+                                           //% "Running"
+                                           ? qsTrId("vr.simulation.running")
+                                           : runState === "Paused"
+                                           //% "Paused"
+                                           ? qsTrId("vr.simulation.paused")
+                                           : runState === "Aborted"
+                                           //% "Aborted"
+                                           ? qsTrId("vr.simulation.aborted")
+                                           : runState === "Finished"
+                                           //% "Finished"
+                                           ? qsTrId("vr.simulation.finished")
+                                           //% "Idle"
+                                           : qsTrId("vr.simulation.idle")
 
-    title: "Simulation"
+    //% "Simulation"
+    title: qsTrId("vr.menu.simulation")
     width: 470
 
     headerItems: Rectangle {
@@ -34,7 +50,7 @@ VrPanel {
         Text {
             id: stateText
             anchors.centerIn: parent
-            text: panel.runState
+            text: panel.runStateText
             color: "#ffffff"
             font.pixelSize: Style.fontSmall + 1
             font.weight: Font.DemiBold
@@ -72,13 +88,18 @@ VrPanel {
                 }
                 VrButton {
                     width: runRow.buttonWidth
-                    text: panel.session.simulationPaused ? "Resume" : "Pause"
+                    text: panel.session.simulationPaused
+                        //% "Resume"
+                        ? qsTrId("vr.simulation.resume")
+                        //% "Pause"
+                        : qsTrId("vr.common.pause")
                     enabled: panel.active
                     onClicked: panel.session.command("simPause")
                 }
                 VrButton {
                     width: runRow.buttonWidth
-                    text: "Stop"
+                    //% "Stop"
+                    text: qsTrId("vr.simulation.stop")
                     tone: "danger"
                     enabled: panel.active
                     onClicked: panel.session.command("simStop")
@@ -107,7 +128,9 @@ VrPanel {
             }
 
             VrStepper {
-                label: "Grab strength"
+                //: how strongly a pulled atom follows the hand
+                //% "Grab strength"
+                label: qsTrId("vr.simulation.grabStrength")
                 value: panel.session.grabStrength.toFixed(3)
                 onDecrease: panel.session.command("grabDown")
                 onIncrease: panel.session.command("grabUp")
@@ -115,9 +138,14 @@ VrPanel {
 
             Text {
                 width: parent.width
-                text: panel.active ? (panel.session.handInput ? "Pinch and hold an atom to pull it." : "Trigger on an atom pulls it.")
+                text: panel.active ? (panel.session.handInput
+                                      //% "Pinch and hold an atom to pull it."
+                                      ? qsTrId("vr.simulation.hintHands")
+                                      //% "Trigger on an atom pulls it."
+                                      : qsTrId("vr.simulation.hintControllers"))
                                    : panel.message !== "" ? panel.message
-                                   : "MD or Opt starts with the Simulation dock's settings."
+                                   //% "MD or Opt starts with the Simulation dock's settings."
+                                   : qsTrId("vr.simulation.hintIdle")
                 color: panel.runState === "Aborted" ? Style.aborted : Style.textDim
                 font.pixelSize: Style.fontSmall
                 wrapMode: Text.Wrap

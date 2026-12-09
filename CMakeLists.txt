@@ -478,6 +478,21 @@ if(TARGET Qt6::Quick3DXr)
     target_sources(qurcuma PRIVATE src/xrscenebridge.cpp src/xrscenebridge.h)  # Claude Generated 2026 - mirrored tables for the headset
     target_link_libraries(qurcuma PRIVATE Qt6::Quick3DXr)
     target_compile_definitions(qurcuma PRIVATE QURCUMA_HAS_XR)
+
+    # Claude Generated 2026 - Languages of the headset panels (src/vrtranslation.*). The VR QML marks
+    # texts with qsTrId("vr.<panel>.<item>") and the English text in a "//%" comment; lrelease builds
+    # translations/qurcuma_vr_<code>.ts into :/i18n/qurcuma_vr_<code>.qm. Only the VR QML is scanned.
+    # Refresh the .ts files after a text change: cmake --build <dir> --target update_translations
+    # Required with XR: without qurcuma_vr_en.qm the headset would show the IDs instead of English.
+    find_package(Qt6 COMPONENTS LinguistTools REQUIRED)
+    target_sources(qurcuma PRIVATE src/vrtranslation.cpp src/vrtranslation.h)
+    file(GLOB QURCUMA_VR_QML CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/Vr*.qml ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/viewerxr.qml)
+    qt_add_translations(qurcuma
+        TS_FILES translations/qurcuma_vr_en.ts translations/qurcuma_vr_de.ts
+        SOURCES ${QURCUMA_VR_QML}
+        RESOURCE_PREFIX /i18n
+        NO_GENERATE_PLURALS_TS_FILE)
 endif()
 
 target_compile_definitions(qurcuma PRIVATE

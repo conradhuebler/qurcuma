@@ -63,13 +63,15 @@ Column {
     Text {
         width: parent.width
         horizontalAlignment: Text.AlignHCenter
-        text: "Temperature"
+        //% "Temperature"
+        text: qsTrId("vr.temperature.title")
         color: Style.textDim
         font.pixelSize: Style.fontSmall
     }
 
     RangeRow {
-        label: "max"
+        //% "max"
+        label: qsTrId("vr.temperature.max")
         kelvin: slider.maximum
         onEdit: slider.editRequested("max")
         onDecrease: slider.setRange(slider.minimum, slider.maximum - Style.tempRangeStep)
@@ -170,7 +172,8 @@ Column {
     }
 
     RangeRow {
-        label: "min"
+        //% "min"
+        label: qsTrId("vr.temperature.min")
         kelvin: slider.minimum
         onEdit: slider.editRequested("min")
         onDecrease: slider.setRange(slider.minimum - Style.tempRangeStep, slider.maximum)
@@ -191,7 +194,8 @@ Column {
     Text {
         width: parent.width
         horizontalAlignment: Text.AlignHCenter
-        text: "system  " + (slider.systemValue > 0 ? slider.systemValue.toFixed(0) + " K" : "–")
+        //% "system"
+        text: qsTrId("vr.temperature.system") + "  " + (slider.systemValue > 0 ? slider.systemValue.toFixed(0) + " K" : "–")
         color: slider.systemValue > 0 ? Style.title : Style.textDim
         font.pixelSize: Style.fontBody
     }
