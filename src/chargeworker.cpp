@@ -5,6 +5,7 @@
 
 #include "chargeworker.h"
 
+#include "blasthreads.h"  // Claude Generated 2026
 #include "moleculebridge.h"
 
 #include <src/core/energycalculator.h>
@@ -38,7 +39,8 @@ void ChargeWorker::compute(ChargeWorker::Request request)
         controller["method"] = method;
         controller["gpu"] = "none";
         controller["verbosity"] = 0;
-        controller["threads"] = 1;
+        controller["threads"] = std::max(1, request.threads);
+        qurcuma::setComputeThreads(request.threads);  // this worker thread
         EnergyCalculator calc(method, controller);
         calc.setMolecule(mol.getMolInfo());
         calc.CalculateEnergy(false);

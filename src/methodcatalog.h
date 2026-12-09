@@ -10,7 +10,9 @@
 
 #include "simulationworker.h"  // SimulationConfig::Mode
 
+#include <QFile>
 #include <QString>
+#include <QThread>
 #include <QStringList>
 #include <QVector>
 
@@ -33,8 +35,9 @@ struct MethodInfo {
     Honoured spin = Honoured::Yes;
     bool externalProcess = false;  ///< runs another program per call (ORCA): not for interactive MD
     QString note;              ///< one line for the tooltip, empty when nothing to add
-    bool singlePointOnly = false;  ///< offered for the single point only (native ab-initio QM: too slow
-                                   ///< for interactive MD, and the panel passes no basis/threads to MD/Opt)
+    bool abInitio = false;     ///< native ab-initio QM (curcuma QMEngine): every MD step or optimisation
+                               ///< iteration is a full SCF with gradient (seconds per step); takes basis
+                               ///< and threads; Stop acts between steps only
     bool basis = false;        ///< takes a basis set (curcuma -basis; native QM except hf-3c)
 };
 
@@ -62,12 +65,15 @@ inline const QVector<MethodInfo>& table()
           QStringLiteral("NDDO; curcuma ignores charge and unpaired electrons.") },
         { "eht", "Extended Hückel (EHT)", false, false, H::No, H::No, false,
           QStringLiteral("No gradient: single point only.") },
-        // Native ab-initio QM (curcuma QMMethod / HF3CMethod, devel/methods 18141b7c): all electrons
-        // (def2-ECP from Rb on), state file with orbitals; -spin > 0 runs UHF/UKS, except the
-        // meta-GGAs, which curcuma refuses for open shells. Single point only here.
+        // Native ab-initio QM (curcuma QMMethod / HF3CMethod, master 767e7093): all electrons (def2-ECP
+        // from Rb on), state file with orbitals; -spin > 0 runs UHF/UKS, except the meta-GGAs, which
+        // curcuma refuses for open shells. Every one has an analytic gradient (QMEngine::computeGradient,
+        // computeGradientUHF, buildXCGradientMeta for tau; D4 and the HF-3c D3/gCP/SRB terms with their
+        // gradients), so all are offered for MD and optimisation too ("for testing"; seconds per step).
+        // Not offered: MP2, double hybrids, CCSD (not in this table; RI-MP2/CCSD have no gradient).
         { "hf", "Hartree-Fock (HF)", true, true, H::Yes, H::Yes, false,
-          QStringLiteral("Ab initio, all electrons; unpaired electrons give UHF. Basis set: Advanced."), true, true },
-        { "hf-3c", "HF-3c", false, true, H::Yes, H::Yes, false,
+          QStringLiteral("Ab initio, all electrons; unpaired electrons give UHF. Basis set: How > Advanced."), true, true },
+        { "hf-3c", "HF-3c", true, true, H::Yes, H::Yes, false,
           QStringLiteral("HF/MINIX with D3(BJ), gCP and SRB corrections (H-Ne in the reference); fixed basis."), true, false },
         { "lda", "LDA (SVWN5)", true, true, H::Yes, H::Yes, false,
           QStringLiteral("Kohn-Sham DFT, local density; unpaired electrons give UKS."), true, true },
@@ -80,13 +86,13 @@ inline const QVector<MethodInfo>& table()
         { "b3lyp-d4", "B3LYP-D4", true, true, H::Yes, H::Yes, false,
           QStringLiteral("B3LYP plus the D4 dispersion correction (orbitals are those of B3LYP)."), true, true },
         { "tpss", "TPSS", true, true, H::Yes, H::Refused, false,
-          QStringLiteral("Meta-GGA, closed shell only."), true, true },
+          QStringLiteral("Meta-GGA, closed shell only (no UKS in curcuma)."), true, true },
         { "tpss-d4", "TPSS-D4", true, true, H::Yes, H::Refused, false,
-          QStringLiteral("Meta-GGA with D4, closed shell only."), true, true },
+          QStringLiteral("Meta-GGA with D4, closed shell only (no UKS in curcuma)."), true, true },
         { "scan", "SCAN", true, true, H::Yes, H::Refused, false,
-          QStringLiteral("Meta-GGA, closed shell only; sensitive to the integration grid."), true, true },
+          QStringLiteral("Meta-GGA, closed shell only; sensitive to the integration grid (noisy forces in MD)."), true, true },
         { "scan-d4", "SCAN-D4", true, true, H::Yes, H::Refused, false,
-          QStringLiteral("Meta-GGA with D4, closed shell only."), true, true },
+          QStringLiteral("Meta-GGA with D4, closed shell only; sensitive to the integration grid."), true, true },
         // Only present when curcuma was built with TBLite / Ulysses / the xtb library.
         { "xtb-gfn2", "GFN2-xTB (xtb library)", true, false, H::Yes, H::Yes, false, QString() },
         { "xtb-gfn1", "GFN1-xTB (xtb library)", true, false, H::Yes, H::Yes, false, QString() },
@@ -117,8 +123,6 @@ inline QString fallbackMethod() { return QStringLiteral("gfnff"); }
 /// per step); a single point takes any method. Monte Carlo needs energies only.
 inline bool suits(const MethodInfo& m, SimulationConfig::Mode task)
 {
-    if (m.singlePointOnly && task != SimulationConfig::Mode::SinglePoint)
-        return false;
     switch (task) {
     case SimulationConfig::Mode::MolecularDynamics:
         return m.gradient && !m.externalProcess;
@@ -127,7 +131,7 @@ inline bool suits(const MethodInfo& m, SimulationConfig::Mode task)
     case SimulationConfig::Mode::SinglePoint:
         return true;
     case SimulationConfig::Mode::MonteCarlo:
-        return !m.externalProcess;
+        return !m.externalProcess && !m.abInitio;  // an SCF per trial move: not for MC
     }
     return false;
 }
@@ -175,7 +179,7 @@ inline QString chargeSpinWarning(const QString& method, int charge, int spin)
             unclear << what;
     };
     if (m->spin == Honoured::Refused && spin != 0)
-        return QStringLiteral("%1 is closed shell only: curcuma stops with an error for unpaired electrons.")
+        return QStringLiteral("%1 is closed shell only: a run with unpaired electrons is refused.")
             .arg(m->label);
     sort(m->charge, charge != 0, QStringLiteral("the charge"));
     sort(m->spin, spin != 0, QStringLiteral("the unpaired electrons"));
@@ -235,6 +239,127 @@ inline int estimatedBasisFunctions(const QString& basis, const QVector<int>& ato
     for (int z : atomicNumbers)
         n += z <= 2 ? row->h : z <= 10 ? row->second : z <= 18 ? row->third : row->heavy;
     return n;
+}
+
+/// Is @p method one of curcuma's native ab-initio QM methods (an SCF with gradient per step)? Claude Generated 2026.
+inline bool isAbInitio(const QString& method)
+{
+    const MethodInfo* m = find(method);
+    return m && m->abInitio;
+}
+
+/**
+ * @brief Threads for one in-process calculation (curcuma "threads").
+ *
+ * @p setting > 0 is taken as given (at most max(@p cores, @p logicalCores)). 0 = Auto, from MD step timings on a 16-core /
+ * 32-thread machine (docs/WP-compute-unification.md section 8):
+ * - native ab-initio QM: every core @p cores (physical cores, autoCores; caffeine B3LYP/def2-SVP 14.3 s
+ *   per step on 8 threads, 7.6 s on 16, 7.5 s on 32; water HF-3c 3.4 ms on 1, 1.4 ms on 16, 21.5 ms on 32);
+ * - GFN1/GFN2: 1 thread below 50 atoms, 4 below 150, else 8 (caffeine 6.4 ms on any count; complex,
+ *   231 atoms: 667 ms on 1, 232 on 4, 185 on 8, 208 on 16);
+ * - force fields and the rest: 1 thread below 200 atoms, 4 below 1000, else 8 (caffeine GFN-FF 0.19 ms
+ *   on 1, 0.17 on 4; polymer, 1410 atoms: 52 ms on 1, 20 on 8, 23 on 16; 32 threads were ten times
+ *   slower than 1 on 231 atoms).
+ * Below those sizes more threads buy nothing (an interactive MD is paced to the frame rate anyway) and
+ * keep cores busy. @p atoms may be 0 when unknown (the smallest band then). Claude Generated 2026.
+ */
+inline int resolvedThreads(int setting, const QString& method, int atoms, int cores, int logicalCores = 0)
+{
+    cores = qMax(1, cores);
+    if (setting > 0)
+        return qMin(setting, qMax(cores, logicalCores));
+    if (isAbInitio(method))
+        return cores;
+    const QString k = method.toLower();
+    const bool tightBinding = k == QLatin1String("gfn2") || k == QLatin1String("gfn1") || k.contains(QLatin1String("gfn2"))
+                              || k.contains(QLatin1String("gfn1")) || k == QLatin1String("ipea1");
+    const int want = tightBinding ? (atoms < 50 ? 1 : atoms < 150 ? 4 : 8)
+                                  : (atoms < 200 ? 1 : atoms < 1000 ? 4 : 8);
+    return qMin(want, cores);
+}
+
+/**
+ * @brief Cores Auto may use: the physical cores where the OS says SMT is on (Linux
+ * /sys/devices/system/cpu/smt/active), else @p logical. Measured: on 16 cores / 32 hardware threads
+ * every count up to 16 helped and 32 hurt (water HF-3c MD step 1.4 ms on 16, 21.5 ms on 32; GFN-FF
+ * on 231 atoms ten times slower on 32). Claude Generated 2026.
+ */
+inline int autoCores(int logical)
+{
+    logical = qMax(1, logical);
+#ifdef Q_OS_LINUX
+    QFile smt(QStringLiteral("/sys/devices/system/cpu/smt/active"));
+    if (smt.open(QIODevice::ReadOnly) && smt.readAll().trimmed() == "1" && logical >= 2)
+        return logical / 2;
+#endif
+    return logical;
+}
+
+/// resolvedThreads for this machine: Auto within autoCores(), a set value up to the logical count.
+inline int resolvedThreadsHere(int setting, const QString& method, int atoms)
+{
+    const int logical = qMax(1, QThread::idealThreadCount());
+    return resolvedThreads(setting, method, atoms, autoCores(logical), logical);
+}
+
+/// The Auto rule of resolvedThreads in words, for the tooltip. Claude Generated 2026.
+inline QString autoThreadsRule()
+{
+    return QStringLiteral("ab-initio methods (HF, DFT) use every physical core; GFN1/GFN2 1 thread below 50 atoms, "
+                          "4 below 150, else 8; force fields 1 thread below 200 atoms, 4 below 1000, else 8 "
+                          "(at most the cores of the computer). More threads do not speed up small molecules.");
+}
+
+/**
+ * @brief The note under the method for a native QM method: basis size and what one step costs.
+ *
+ * Bands from timings on this development machine (docs/WP-compute-unification.md section 8, CPU),
+ * as orders of magnitude only. Claude Generated 2026.
+ */
+inline QString qmCostNote(SimulationConfig::Mode task, const QString& basis, int nbf, int threads)
+{
+    const bool sp = task == SimulationConfig::Mode::SinglePoint;
+    const QString step = task == SimulationConfig::Mode::MolecularDynamics ? QStringLiteral("Every MD step is")
+                       : task == SimulationConfig::Mode::GeometryOptimization ? QStringLiteral("Every optimisation step is")
+                       : QStringLiteral("This is");
+    // Anchors (16 threads, CPU, MD step incl. gradient): water ~25 functions a few ms; caffeine HF-3c ~146
+    // functions 0.5 s, B3LYP/def2-SVP ~246 functions 7.6 s (8 threads: 14 s); B3LYP/def2-TZVP ~494 functions
+    // 61 s for the single point alone. The cost grows with about the third to fourth power of the size.
+    QString cost;
+    if (nbf <= 60)
+        cost = QStringLiteral("well under a second per step.");
+    else if (nbf <= 160)
+        cost = QStringLiteral("about a second per step on 16 threads.");
+    else if (nbf <= 350)
+        cost = QStringLiteral("several seconds per step on 16 threads (hybrid DFT: tens of seconds on few threads).");
+    else if (nbf <= 1000)
+        cost = QStringLiteral("a minute or more per step.");
+    else
+        cost = QStringLiteral("many minutes per step; not practical for MD.");
+    if (sp)
+        cost.replace(QStringLiteral(" per step"), QString());
+    QString text = QStringLiteral("About %1 basis functions (%2), %3 thread(s). %4 one SCF%5: %6")
+                       .arg(nbf).arg(basis).arg(threads).arg(step, sp ? QString() : QStringLiteral(" with gradient"), cost);
+    text += sp ? QStringLiteral(" Stop only drops the result.")
+               : QStringLiteral(" Stop takes effect after the current step.");
+    return text;
+}
+
+/// Why curcuma cannot run @p method for @p task with this charge and spin, or empty. Checked
+/// before the start so the panel says it at once instead of curcuma failing after the set-up.
+/// Claude Generated 2026.
+inline QString refusal(const QString& method, SimulationConfig::Mode task, int spin)
+{
+    const MethodInfo* m = find(method);
+    if (!m)
+        return QString();
+    if (!suits(*m, task))
+        return QStringLiteral("%1 cannot run this task (%2).")
+            .arg(m->label, m->gradient ? QStringLiteral("not offered for it") : QStringLiteral("no analytic gradient"));
+    if (m->spin == Honoured::Refused && spin != 0)
+        return QStringLiteral("%1 is closed shell only: curcuma has no open-shell (UKS) form of it. "
+                              "Set the unpaired electrons to 0 or use B3LYP, PBE or HF.").arg(m->label);
+    return QString();
 }
 
 /// One geometry optimiser (curcuma opt.optimizer).

@@ -221,6 +221,59 @@ int main(int argc, char* argv[])
         CHECK(QFile::exists(sessionDirSeen + "/in/rmsd_mtd_ref_file-ref.xyz"));
     }
 
+    // Claude Generated 2026 - native QM over the protocol (WP compute unification section 8): the config
+    // carries method, basis and threads; the server runs the same SimulationWorker and gives the same energy
+    // as a local run, and refuses a meta-GGA with unpaired electrons by name.
+    {
+        CHECK(waitFor([&] { return session() == nullptr; }, 10000));
+        SimulationConfig cfg = optConfig();
+        cfg.method = "hf-3c";
+        cfg.threads = 2;
+        cfg.writeTrajectory = false;
+        SimulationFrame qmLocal;
+        {
+            LocalBackend lb;
+            lb.setMolecule(distortedWater());
+            lb.setConfig(cfg);
+            bool done = false;
+            QObject::connect(&lb, &SimulationBackend::frameReady, [&](SimulationFramePtr f) { qmLocal = *f; });
+            QObject::connect(&lb, &SimulationBackend::finished, [&](const QString&, bool) { done = true; });
+            lb.start();
+            CHECK(waitFor([&] { return done; }, 120000));
+        }
+        remote::RemoteBackend rb(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(server.port())), token);
+        rb.setMolecule(distortedWater());
+        rb.setConfig(cfg);
+        SimulationFrame viaBackend;
+        bool done = false, aborted = true;
+        QStringList errs;
+        QObject::connect(&rb, &SimulationBackend::frameReady, [&](SimulationFramePtr f) { viaBackend = *f; });
+        QObject::connect(&rb, &SimulationBackend::errorOccurred, [&](const QString& e) { errs << e; });
+        QObject::connect(&rb, &SimulationBackend::finished, [&](const QString&, bool a) { done = true; aborted = a; });
+        rb.start();
+        CHECK(waitFor([&] { return done || !errs.isEmpty(); }, 120000));
+        for (const QString& e : errs) std::cerr << "RemoteBackend QM error: " << e.toStdString() << std::endl;
+        std::cout << "HF-3c optimisation: local E = " << qmLocal.energy << ", remote E = " << viaBackend.energy << std::endl;
+        CHECK(errs.isEmpty() && done && !aborted && qmLocal.energy < -75.0);
+        CHECK(std::fabs(qmLocal.energy - viaBackend.energy) < 1e-8);
+
+        CHECK(waitFor([&] { return session() == nullptr; }, 10000));
+        SimulationConfig open = cfg;
+        open.method = "tpss";
+        open.spin = 1;
+        open.mode = SimulationConfig::Mode::MolecularDynamics;
+        remote::RemoteBackend rb2(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(server.port())), token);
+        rb2.setMolecule(distortedWater());
+        rb2.setConfig(open);
+        QStringList errs2;
+        bool done2 = false;
+        QObject::connect(&rb2, &SimulationBackend::errorOccurred, [&](const QString& e) { errs2 << e; });
+        QObject::connect(&rb2, &SimulationBackend::finished, [&](const QString&, bool) { done2 = true; });
+        rb2.start();
+        CHECK(waitFor([&] { return done2 || !errs2.isEmpty(); }, 60000));
+        CHECK(!errs2.isEmpty() && errs2.join(" ").contains("closed shell only"));
+    }
+
     // full trajectory written on the server (serverTrajectory): the finished message lists it among the
     // session files and the file lies in the session directory (taken over from the removed
     // test_remote_files; the trajectory is now browsed over SFTP, which needs no server support).

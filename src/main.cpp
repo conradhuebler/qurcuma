@@ -13,6 +13,7 @@
 #include <QVulkanInstance>
 #endif
 
+#include "blasthreads.h"  // Claude Generated 2026 - MKL serial at start-up
 #include "mainwindow.h"
 
 // Claude Generated - Populate curcuma's ParameterRegistry with all module
@@ -26,6 +27,7 @@
 int main(int argc, char *argv[])
 {
     initialize_generated_registry();
+    qurcuma::limitBlasThreads();
 
     {
         QSurfaceFormat fmt = QSurfaceFormat::defaultFormat();

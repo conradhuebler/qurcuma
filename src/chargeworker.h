@@ -29,6 +29,7 @@ public:
         quint64 id = 0;
         Source source = Source::Eeq;
         QVector<moldata::Atom> atoms;   ///< copied: the GUI may edit on while this runs
+        int threads = 1;                ///< Claude Generated 2026 - curcuma threads (Calculation panel, resolved)
     };
 
     explicit ChargeWorker(QObject* parent = nullptr);

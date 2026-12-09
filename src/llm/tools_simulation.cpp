@@ -411,7 +411,7 @@ int registerSimulationTools(ToolRegistry& registry, const SimulationToolContext&
           "properties": {
             "mode":        { "type": "string", "enum": ["md", "opt"],
                              "description": "molecular dynamics, or geometry optimisation" },
-            "method":      { "type": "string", "description": "energy method" },
+            "method":      { "type": "string", "description": "energy method. The native ab-initio ones (hf, hf-3c, lda, pbe, b3lyp, tpss, scan, -d4) need one SCF with gradient per step: seconds per step for small molecules, minutes for large ones; they use the panel's basis set and thread setting, and stop_simulation acts only between steps" },
             "steps":       { "type": "integer", "minimum": 1, "maximum": 1000000,
                              "description": "MD steps, or the iteration ceiling for opt" },
             "temperature": { "type": "number", "minimum": 0, "maximum": 5000,

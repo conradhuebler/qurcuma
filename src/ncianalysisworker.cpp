@@ -4,6 +4,7 @@
 
 #include "ncianalysisworker.h"
 
+#include "blasthreads.h"  // Claude Generated 2026
 #include "moleculebridge.h"
 #include "ncianalysis.h"
 
@@ -133,7 +134,8 @@ void NciAnalysisWorker::analyse(NciAnalysisWorker::Request request)
         controller["method"] = request.method.toStdString();
         controller["gpu"] = "none";
         controller["verbosity"] = 0;
-        controller["threads"] = 1;
+        controller["threads"] = std::max(1, request.threads);
+        qurcuma::setComputeThreads(request.threads);  // this worker thread
 
         EnergyCalculator calc(request.method.toStdString(), controller);
         calc.setMolecule(mol.getMolInfo());

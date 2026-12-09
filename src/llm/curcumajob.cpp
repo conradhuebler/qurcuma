@@ -4,6 +4,7 @@
 
 #include "curcumajob.h"
 
+#include "blasthreads.h"  // Claude Generated 2026 - OpenMP team size of the job thread
 #include "core/loghub.h"
 #include "methodcatalog.h"
 #include "moleculebridge.h"
@@ -158,6 +159,10 @@ private:
         controller["method"] = method.toStdString();
         controller["verbosity"] = 2;
         controller["gpu"] = global.value(QStringLiteral("gpu")).toString(QStringLiteral("none")).toStdString();
+        // Claude Generated 2026 - thread count (Calculation panel, Do > Advanced); curcuma's default is 1.
+        if (global.contains(QStringLiteral("threads")))
+            controller["threads"] = qMax(1, global.value(QStringLiteral("threads")).toInt(1));
+        qurcuma::setComputeThreads(global.value(QStringLiteral("threads")).toInt(1));  // this job thread
 
         // Claude Generated 2026 - charge and unpaired electrons travel on the molecule, as for the
         // wavefunction job; a "charge"/"spin" key of the controller (the assistant's schema)
@@ -273,6 +278,7 @@ private:
                 controller["basis"] = basis.toStdString();
             controller["threads"] = global.value(QStringLiteral("threads")).toInt(1);
         }
+        qurcuma::setComputeThreads(global.value(QStringLiteral("threads")).toInt(1));  // this job thread
 
         curcuma::Molecule molecule = toMolecule(m_request.atoms);
         molecule.setCharge(m_request.charge);

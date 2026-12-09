@@ -77,6 +77,7 @@ QJsonObject simConfigToJson(const SimulationConfig& cfg)
     o["freezeSelection"] = cfg.freezeSelection;
     o["writeTrajectory"] = cfg.writeTrajectory;
     o["fpsLimit"] = cfg.fpsLimit;
+    o["threads"] = cfg.threads;   // Claude Generated 2026 - 0 = Auto; an old file without it reads Auto
     o["performanceAnalysis"] = cfg.performanceAnalysis;
     o["performanceInterval"] = cfg.performanceInterval;
     o["gpu"] = cfg.gpu;
@@ -168,6 +169,7 @@ SimulationConfig simConfigFromJson(const QJsonObject& o)
     cfg.freezeSelection = o.value("freezeSelection").toString(cfg.freezeSelection);
     cfg.writeTrajectory = o.value("writeTrajectory").toBool(cfg.writeTrajectory);
     cfg.fpsLimit = o.value("fpsLimit").toInt(cfg.fpsLimit);
+    cfg.threads = qMax(0, o.value("threads").toInt(cfg.threads));
     cfg.performanceAnalysis = o.value("performanceAnalysis").toBool(cfg.performanceAnalysis);
     cfg.performanceInterval = o.value("performanceInterval").toInt(cfg.performanceInterval);
     cfg.gpu = o.value("gpu").toString(cfg.gpu);

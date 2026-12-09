@@ -579,6 +579,7 @@ private:
     // point" is started here: with GFN1/GFN2 as the wavefunction job, else as an
     // "sp" job. The Orbitals dock's Recalculate and Tools > Calculate Orbitals set the panel to
     // that task and press its Run (recalculateOrbitals), so there is one start path.
+    int inProcessThreads(const QString& method, int atoms) const;  // Claude Generated 2026
     void startSinglePoint(const SimulationConfig& cfg);
     void cancelSinglePoint();
     void recalculateOrbitals();

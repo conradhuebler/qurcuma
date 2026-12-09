@@ -316,6 +316,8 @@ private:
     /// Charge/spin fields only for a method that uses them; the notice line when a value is
     /// ignored (also when its field is hidden).
     void updateChargeSpinWarning();
+    /// Claude Generated 2026 - native QM: basis size and what a step costs (How row note).
+    void updateQmCostNote();
     /// What a single point gives with the current method, and where it runs.
     void updateSinglePointNote();
     SimulationConfig::Mode currentTask() const;
@@ -380,6 +382,7 @@ private:
     QSpinBox* m_spinSpin = nullptr;     // curcuma "spin": unpaired electrons
     QComboBox* m_optimizerCombo = nullptr;  // Claude Generated 2026 - opt algorithm picker ("Solver")
     QLabel* m_chargeSpinWarning = nullptr;  // Claude Generated 2026 - method ignores charge/spin
+    QLabel* m_qmCostNote = nullptr;         // Claude Generated 2026 - native QM: cost per step, Stop between steps
     QSet<QString> m_compiledMethods;        // MethodFactory::isMethodAvailable, asked once
 
     // --- Single point (task SP), Claude Generated 2026 ---
@@ -392,6 +395,7 @@ private:
 
     // --- Common (visible in both modes) ---
     QSpinBox* m_fpsLimitSpin = nullptr;  // Speed: max emits per second
+    QSpinBox* m_threadsSpin = nullptr;   // Claude Generated 2026 - threads of the in-process run (0 = Auto)
     QSpinBox* m_strideSpin = nullptr;    // Claude Generated 2026 - auto-snapshot stride
     QLabel* m_stateLabel = nullptr;      // Claude Generated 2026 - "○ Ready / ● Running" pill
 
@@ -412,7 +416,7 @@ private:
 
     // --- GFN-FF topology mode ---
     QComboBox* m_topologyModeCombo = nullptr;  // "auto", "constant" or "react"
-    QComboBox* m_basisCombo = nullptr;         // native QM basis set (How ▸ Advanced, single point)
+    QComboBox* m_basisCombo = nullptr;         // native QM basis set (How ▸ Advanced, every task)
 
     // --- Reactive GFN-FF parameters (Claude Generated 2026) ---
     QGroupBox* m_reactGroup = nullptr;

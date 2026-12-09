@@ -1,6 +1,6 @@
 # WP: One calculation panel (task, method, solver, where)
 
-Status: U0-U3 implemented (🤖 AI-generated, ⚙️ machine-tested, not operator-tested; Dec 2026), panel redesign What/How/Do done (section 7, same labels), U4-U7 open; see section 6. Basis of the inventory: qurcuma `feature/wavefunction-display` at `5bb4935`, curcuma `external/curcuma` at `443df79f`. Sections 1-5 describe the state before U0.
+Status: U0-U3 implemented (🤖 AI-generated, ⚙️ machine-tested, not operator-tested; Dec 2026), panel redesign What/How/Do done (section 7, same labels), native QM in MD/Opt and one thread setting (section 8, same labels), U4-U7 open; see section 6. Basis of the inventory: qurcuma `feature/wavefunction-display` at `5bb4935`, curcuma `external/curcuma` at `443df79f`. Sections 1-5 describe the state before U0.
 
 ## Goal
 The orbitals got their own Calculate button next to the simulation controls. Replace the separate start paths with one panel: task (MD, OPT, SP, MC), a method list filtered by task, solver for OPT, charge/spin, "Compute on", Run/Stop. Then list what curcuma can do that qurcuma does not offer, locally or remotely.
@@ -101,7 +101,7 @@ Update Dec 6, 2026 (curcuma `devel/methods` 18141b7c, [WP-wavefunction.md](WP-wa
 | Method list from the build / host | S (`methodTable`) | M (fixed) | M (`welcome` sends only threads and GPU backends, `serversession.cpp:121`) | TODO.md "Remote" |
 | curcuma version check | — | — | M (WP-remote-compute-vr.md:40) | |
 | GPU choice | S | S | S (per-host list) | |
-| Threads | S | M (fixed) | M | |
+| Threads | S | S since section 8 (Do ▸ Advanced, Auto) | S (server resolves on its cores) | |
 | Charge / spin | S (see method table) | S, but not checked against the method | S | |
 | External work (`externalWork`) in the live state | — | S | M: not encoded in frames (`protocol.cpp:154-220`) | |
 | Assistant SP / scripts / compute toolbar | — | S | M (always local) | |
@@ -189,7 +189,7 @@ Not checked: the look on screen by the operator; a lesson file or user recipe fr
 5. MC: wait for a curcuma step API (live view), or ship the batch interim (trajectory at the end)?
 6. Hessian/frequencies as a fifth task now, or later (U7)?
 7. Compute toolbar with external programs: keep it as the expert path (proposed), or fold curcuma verbs into the panel?
-8. Threads: expose a thread count in the panel (local and remote)?
+8. Threads: expose a thread count in the panel (local and remote)? Done in section 8 (operator request, Dec 9).
 9. Who fixes the curcuma findings (RFO, charge handling, `wf_save` warning), and should qurcuma hide/warn meanwhile (proposed)?
 
 ## 7. Panel redesign: What / How / Do (Dec 2026)
@@ -230,3 +230,77 @@ Checked (headless kwin_wayland, LD_PRELOAD driver, caffeine, release build, scra
 
 Not checked: the look by the operator; a real remote run; the VR panel (its commands go through the same public functions, `setMethod`/`setTemperature`/`onStartClicked`, which were not changed); a lesson file opened in the GUI (only the JSON round trip); the font/theme on other desktops. In 2 of 13 driver runs the first GFN2 single point never reported back (panel stayed busy, every thread idle); not reproduced in the 8 runs after that, cause not found (TODO).
 
+
+## 8. Native QM in MD/Opt, one thread setting (Dec 2026)
+
+Wish (operator): MD and optimisation with curcuma's native ab-initio methods "for testing, even if one rarely needs it"; a thread setting for the calculations qurcuma runs itself, separate from the toolbar box. Basis: curcuma `master` `767e7093` (`external/curcuma`), qurcuma `feature/wavefunction-display` after `ef863b1`.
+
+### What curcuma offers [CODE]
+- Every native QM row has an analytic gradient: RHF/RKS `QMEngine::computeGradient` (one-electron, ECP, two-electron exact/RI, XC with grid response), UHF/UKS `computeGradientUHF`, the meta-GGA tau term `buildXCGradientMeta`, D4 with dq/dR (`QMMethod`), HF-3c = HF gradient plus D3(BJ) with the CN chain rule and gCP/SRB (`HF3CMethod`). curcuma's own notes say "-md untested" for lda/pbe/b3lyp.
+- A failed gradient (unconverged SCF, refused open shell, grid failure) is an error, never zeros: the optimiser aborts, SimpleMD stops as "unstable". No automatic numerical fallback.
+- Closed shell only: tpss, scan (and -d4); also double hybrids, MP2, CCSD. RI-MP2, CCSD and LMP2 have no gradient. MP2, double hybrids and CCSD are not in qurcuma's table and stay out.
+- Parameters: `basis` (default def2-SVP), `threads` (qm module default 1), `scf_warm_start` (default true), `reference` auto (spin > 0 gives UHF/UKS); `QMMethod::engineConfig` merges the top level of the method config below the `qm` scope, so flat keys work. `EnergyCalculator::setThreadCount` is a no-op for QM: threads reach it only through the JSON.
+- SimpleMD builds its energy calculator from the `simplemd` block first, so a `threads` key there wins over the top-level one; qurcuma sets both.
+- No stop inside an SCF (only the `stop` file with `wf_save`). SimpleMD checks `requestStop` per step, the optimiser asks the step callback per iteration.
+
+### What qurcuma does now
+- `methodcatalog.h`: the eleven QM rows are offered for MD and optimisation (`abInitio`; HF-3c now with `gradient`), not for Monte Carlo. `refusal(method, task, spin)` names a meta-GGA with unpaired electrons (or a method without gradient) before the start; the worker checks it again (`SimulationWorker::refuseEarly`), so a remote server and the assistant refuse it as well.
+- `SimulationWorker`: `applyQmParams` puts `basis` (not for HF-3c: MINIX is part of it) into the MD and optimisation controllers; `threads` goes to the top level, `global` and `simplemd`. Charge and spin travel as before (molecule, simplemd block). Warm start stays curcuma's default. A QM optimisation is one pass (ends at convergence or the iteration limit) instead of the keep-alive restart loop, which would re-run an SCF with gradient at the minimum forever; a grab still acts while it iterates. An MD that curcuma ends as "unstable" names curcuma's error text.
+- Panel: the basis row (How ▸ Advanced) is shown for every task of a QM method; a grey note under the method gives the estimated basis functions (`estimatedBasisFunctions`), the thread count and the cost per step in orders of magnitude (`methodcatalog::qmCostNote`), and that Stop acts after the current step. On start and on Stop the status line says the same.
+- Threads: `SimulationConfig::threads` (0 = Auto), Do ▸ Advanced ▸ Threads (also shown for the single point, alone). Reaches MD, Opt, single-step Opt/MD, the grab path (same worker), the single point (`sp` and `wavefunction` jobs), the charge colouring and the NCI analysis. Auto is resolved where the run happens (`methodcatalog::resolvedThreads`): QM every core, GFN1/GFN2 by size (1/4/8), force fields by size (1/4/8). Lesson JSON key `threads` (an old file reads Auto, an old qurcuma ignores it); recipes keep the current value (`keptKeys`).
+- Panel cost note bands (`qmCostNote`): up to 60 basis functions "well under a second per step", 160 "about a second", 350 "several seconds", 1000 "a minute or more", above "many minutes; not practical for MD" (anchors in the table below).
+- Toolbar: "Threads:" renamed "External threads:", tooltip says it only sets `OMP_NUM_THREADS` of the program started there.
+- Remote: chosen to pass through. The config JSON already carried `basis`; `threads` is one more key (no protocol change). The server runs the same `SimulationWorker`, so it resolves Auto on its own cores and clamps a set value to them, and it refuses the same cases. An older server ignores `threads` and runs QM without basis/threads (def2-SVP, 1 thread). Checked on loopback (`test_remote_loopback`), not over ssh.
+
+### Before: what the thread box did [RUN]
+- The toolbar box set only `OMP_NUM_THREADS` of the external process (`CalculationRunner`); nothing in-process read it.
+- In-process MD passed no thread count. Measured with `test_simworker bench` against the unchanged worker (process CPU time / wall time): GFN-FF complex (231 atoms) 1.00, GFN2 caffeine 0.99, GFN2 complex 1.00, i.e. one core (curcuma's default `threads` 1). Native QM in MD had no basis or threads: caffeine HF-3c 5.1 s per step at CPU/wall 1.27; B3LYP/def2-SVP (the default basis) 122 s per step, first step 260 s, CPU/wall 3.25 (MKL BLAS calls run threaded because qurcuma, unlike curcuma's `main`, never limits MKL; part of that run overlapped a build).
+
+### Thread measurements [RUN] (release, 16 cores / 32 hardware threads, CPU, `test_simworker raw`: SimpleMD steps without the worker's pacing timer)
+
+| System | Method | 1 | 2 | 4 | 8 | 16 | 32 |
+|---|---|---|---|---|---|---|---|
+| water (3) | GFN-FF | 0.04 ms | 0.05 | 0.05 | 0.06 | 0.08 | |
+| caffeine (24) | GFN-FF | 0.19 ms | 0.18 | 0.17 | 0.17 | 0.22 | 12.6 ms (worker) |
+| triose (66) | GFN-FF | 0.65 ms | 0.52 | 0.50 | 0.54 | 0.67 | |
+| complex (231) | GFN-FF | 3.68 ms | 2.38 | 2.24 | 2.30 | 2.50 | 23.5 ms (worker) |
+| polymer (1410) | GFN-FF | 51.9 ms | 32.5 | 24.2 | 19.9 | 22.7 | |
+| caffeine | GFN2 | 6.4 ms | 6.4 | 6.2 | 6.3 | 6.3 | 6.0 (worker) |
+| triose | GFN2 | 40.7 ms | 25.1 | 26.2 | 28.2 | 28.2 | |
+| complex | GFN2 | 667 ms | 385 | 232 | 185 | 208 | 220 (worker) |
+| water | HF-3c | 3.4 ms | 2.4 | 1.6 | 1.4 | 1.4 | 21.6 |
+| water | B3LYP/def2-SVP | 1.37 s | 0.094 | 0.052 | 0.031 | 0.021 | 0.125 |
+| benzene (12) | HF-3c | 0.44 s | 0.25 | 0.12 | 0.068 | 0.041 | 0.149 |
+| benzene | B3LYP/def2-SVP | 17.0 s | 4.63 | 2.73 | 1.77 | 1.36 | 1.50 |
+| caffeine | HF-3c | | | 1.44 s | 0.81 | 0.50 | 0.54 |
+| caffeine | B3LYP/def2-SVP | | | | 14.3 s | 7.6 | 7.5 |
+
+Choice of Auto: small systems gain nothing from threads (and an interactive MD is paced to the frame rate) while extra threads keep cores busy; 32 threads (the hardware threads of 16 cores) were up to ten times slower than 16 for GFN-FF and small QM systems. GFN2 caps its own intra threads for small systems (caffeine uses 2 whatever is set). QM is all SCF work: every physical core (`methodcatalog::autoCores`: half the logical count when Linux reports SMT active, else the logical count). A set value may go up to the logical count.
+
+Found and fixed (Dec 9, 2026): B3LYP with 1 thread was far slower than with 2 (water 1.37 s vs 0.094 s, CPU/wall 8.7 at "1 thread"). Not MKL: setting MKL to 1 thread changed nothing. The dense maths goes through the system OpenBLAS/LAPACK (an OpenMP build) whose team is the OpenMP default (32 threads here) unless `omp_set_num_threads` is called on the calculating thread (per-thread, a QThread does not inherit it); `OMP_NUM_THREADS=1` gave 0.18 s and CPU/wall 1.00. `qurcuma::setComputeThreads` (`src/blasthreads.h`) now sets the OpenMP team (and MKL) of the thread at the start of every in-process calculation (SimulationWorker, CurcumaJob, ChargeWorker, NCI worker). Water B3LYP/def2-SVP per MD step: 1 thread 1.55 s -> 0.178 s (CPU/wall 1.00), 2 threads 0.093 s (2.00), 16 threads 0.024 s. GFN2 complex (231 atoms), 8 threads: 0.41 s with the default team, 0.27 s now (same conditions, same minute); the table values above were measured with the default team and may differ. `QURCUMA_NO_COMPUTE_THREADS=1` restores the old behaviour for timing comparisons. HF-3c did not show the problem.
+
+Warm start [RUN]: `scf_warm_start` off makes a caffeine MD step 0.59 s instead of 0.50 s (HF-3c, 16 threads) and 9.2 s instead of 7.6 s (B3LYP), so it is active in the MD path and saves about 15 %; the first step (set-up plus a cold SCF) is slower. `scf_extrapolation aspc` gave no further gain (0.498 vs 0.507 s). The optimiser uses the same `updateGeometry` path [CODE].
+
+### Timings MD/Opt [RUN] (Auto threads = 32, `test_simworker bench`, i.e. the worker with its frames)
+Auto threads resolve to 16 on this machine (physical cores). "Per step" excludes the first step (set-up and a cold SCF).
+
+| System | Run | Per step | First step | Result |
+|---|---|---|---|---|
+| water | HF-3c MD, 20 steps | 1.4 ms | 44 ms | |
+| water | HF-3c Opt | 8 ms | | converged, 7 frames, E = -75.51258069 Eh |
+| water | B3LYP/def2-SVP MD, 20 steps | 22 ms | 95 ms | |
+| water | B3LYP/def2-SVP Opt | 32 ms | | converged, 5 frames, E = -76.32117283 Eh |
+| caffeine (24) | HF-3c MD, 20 steps | 0.54 s | 1.1 s | before this change 5.1 s per step |
+| caffeine | HF-3c Opt (100 iterations allowed) | 0.54 s | | converged after 66 frames, 35 s, E = -671.93244322 Eh |
+| caffeine | B3LYP/def2-SVP MD, 20 steps | 7.8 s | 16.8 s | before this change 122 s per step |
+| caffeine | B3LYP/def2-SVP Opt (40 iterations) | 7.2 s | | iteration limit reached, 295 s, E = -679.50652192 Eh |
+
+In the GUI (below) the small systems run at the 30 steps/s pacing (33 ms per frame), the caffeine runs at the same seconds per step as here.
+
+### Checked
+- Release build without warnings in qurcuma sources; ctest `-L qurcuma` 19/19, including the new `simworker` (controllers carry basis and threads; HF-3c water MD and an optimisation that ends by itself; HF def2-SVP vs def2-SV(P) MD energies differ, i.e. the basis reaches the engine; UHF water-cation MD; TPSS with an unpaired electron refused in MD and Opt) and `recipes` (QM rows per task, refusal, cost note, Auto rule, `threads` JSON round trip, old file = Auto, negative value = Auto, recipes neither store nor change it). `test_remote_loopback` (new: HF-3c optimisation with threads 2 over the protocol gives the local energy within 1e-8 Eh; TPSS open shell refused by the server), `_reconnect`, `_hosts` pass.
+- Headless GUI (kwin_wayland, LD_PRELOAD driver, release build, from the panel): MD and Opt method lists hold the eleven QM rows; toolbar label "External threads:" with its tooltip; Threads row in Do ▸ Advanced ("Auto"); cost note "About 146 basis functions (MINIX), 16 thread(s) ..." (caffeine HF-3c), "246 ... def2-SVP" (B3LYP); basis row shown for B3LYP in MD/Opt, hidden for HF-3c. Water: HF-3c MD 20 steps and Opt, B3LYP MD 20 steps and Opt, TPSS with 1 unpaired electron refused before the start ("● Refused" and the reason). Caffeine: HF-3c MD 20 steps (0.545 s per step), HF-3c Opt to convergence (92 frames from the MD's end geometry, 50 s), B3LYP MD with ■ pressed after 3 frames: the status said "Stopping after the current step", the run ended 7.7 s later after step 4 ("stopped by the user after 4 steps"); B3LYP Opt 10 iterations (7.8 s each); GFN2 MD 200 steps unchanged. Largest gap of a 20 ms GUI-thread timer during every run: 32-43 ms, so the GUI stayed responsive during 8 s SCF steps. Screenshots looked at: panels before/after, caffeine after the B3LYP optimisation (intact).
+
+### Not checked
+NOT_- Release build without warnings in qurcuma sources; ctest `-L qurcuma` 19/19, including the new `simworker` (controllers carry basis and threads; HF-3c water MD and an optimisation that ends by itself; HF def2-SVP vs def2-SV(P) MD energies differ, i.e. the basis reaches the engine; UHF water-cation MD; TPSS with an unpaired electron refused in MD and Opt) and `recipes` (QM rows per task, refusal, cost note, Auto rule, `threads` JSON round trip, old file = Auto, negative value = Auto, recipes neither store nor change it). `test_remote_loopback` (new: HF-3c optimisation with threads 2 over the protocol gives the local energy within 1e-8 Eh; TPSS open shell refused by the server), `_reconnect`, `_hosts` pass.
+- Headless GUI (kwin_wayland, LD_PRELOAD driver, release build, from the panel): MD and Opt method lists hold the eleven QM rows; toolbar label "External threads:" with its tooltip; Threads row in Do ▸ Advanced ("Auto"); cost note "About 146 basis functions (MINIX), 16 thread(s) ..." (caffeine HF-3c), "246 ... def2-SVP" (B3LYP); basis row shown for B3LYP in MD/Opt, hidden for HF-3c. Water: HF-3c MD 20 steps and Opt, B3LYP MD 20 steps and Opt, TPSS with 1 unpaired electron refused before the start ("● Refused" and the reason). Caffeine: HF-3c MD 20 steps (0.545 s per step), HF-3c Opt to convergence (92 frames from the MD's end geometry, 50 s), B3LYP MD with ■ pressed after 3 frames: the status said "Stopping after the current step", the run ended 7.7 s later after step 4 ("stopped by the user after 4 steps"); B3LYP Opt 10 iterations (7.8 s each); GFN2 MD 200 steps unchanged. Largest gap of a 20 ms GUI-thread timer during every run: 32-43 ms, so the GUI stayed responsive during 8 s SCF steps. Screenshots looked at: panels before/after, caffeine after the B3LYP optimisation (intact).

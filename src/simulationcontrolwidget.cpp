@@ -15,6 +15,8 @@
 #endif
 
 #include "methodcatalog.h"
+#include "elementdata.h"  // Claude Generated 2026 - atomic numbers for the QM basis size
+#include <QThread>
 #include "widgets/collapsiblesection.h"
 #include "widgets/temperatureslider.h"
 
@@ -67,6 +69,7 @@ void SimulationControlWidget::setMolecule(
 {
     m_atoms = atoms;
     m_bonds = bonds;
+    updateQmCostNote();   // Claude Generated 2026 - basis size follows the structure
 }
 
 // Claude Generated 2026 (Calculation panel redesign) - MD: the thermometer and the run length
@@ -590,6 +593,14 @@ QWidget* SimulationControlWidget::createHowBlock()
     });
     column->addWidget(m_chargeSpinWarning);
 
+    // Claude Generated 2026 - native ab-initio QM: size of the basis and what one step costs, shown
+    // before the run (updateQmCostNote).
+    m_qmCostNote = new QLabel(this);
+    m_qmCostNote->setWordWrap(true);
+    m_qmCostNote->setStyleSheet(QStringLiteral("color: #707070;"));
+    m_qmCostNote->setVisible(false);
+    column->addWidget(m_qmCostNote);
+
     m_howAdvanced = new QWidget(this);
     auto* advColumn = new QVBoxLayout(m_howAdvanced);
     advColumn->setContentsMargins(0, 0, 0, 0);
@@ -1065,6 +1076,20 @@ QWidget* SimulationControlWidget::createDoAdvanced()
 
     m_doForm = new QFormLayout;
     m_doForm->setContentsMargins(0, 0, 0, 0);
+    // Claude Generated 2026 - threads of the calculation qurcuma runs itself (MD, optimisation, single
+    // point with orbitals, charges, NCI analysis). Not the toolbar's "External threads", which only sets
+    // OMP_NUM_THREADS of an external program. Auto: methodcatalog::resolvedThreads.
+    m_threadsSpin = new QSpinBox(this);
+    m_threadsSpin->setRange(0, qMax(1, QThread::idealThreadCount()));
+    m_threadsSpin->setValue(0);
+    m_threadsSpin->setSpecialValueText(tr("Auto"));
+    m_threadsSpin->setToolTip(tr("CPU threads for the calculations qurcuma runs itself: MD, optimisation, "
+                                 "single point and orbitals, charge colouring, interaction analysis.\n"
+                                 "Auto: %1\n"
+                                 "On another computer the server applies the value to its own cores.\n"
+                                 "The toolbar's \"External threads\" is a different setting: it only applies "
+                                 "to an external program started there.").arg(methodcatalog::autoThreadsRule()));
+    m_doForm->addRow(tr("Threads:"), m_threadsSpin);
     // Speed and stride (MD/Opt only). For MD the speed throttles the auto-run emit cadence; for
     // Opt also the Step button's re-arm rate, so "max XXX FPS" holds for click-driven steps.
     m_fpsLimitSpin = new QSpinBox(this);
@@ -1510,6 +1535,10 @@ void SimulationControlWidget::setupConnections()
     connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, notifyConfig);
     connect(m_methodCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, notifyConfig);
     connect(m_basisCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, notifyConfig);
+    // Claude Generated 2026 - the QM cost note follows the basis and the thread count.
+    connect(m_basisCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SimulationControlWidget::updateQmCostNote);
+    connect(m_threadsSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, notifyConfig);
+    connect(m_threadsSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, &SimulationControlWidget::updateQmCostNote);
     connect(m_chargeSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, notifyConfig);
     connect(m_spinSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, notifyConfig);
     connect(m_topologyModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, notifyConfig);
@@ -1794,7 +1823,16 @@ void SimulationControlWidget::updateAdvancedToggles()
     };
     apply(m_whatToggle, m_whatAdvanced, dynamic);
     apply(m_howToggle, m_howAdvanced, (dynamic && gfnff) || usesBasis());
-    apply(m_doToggle, m_doAdvanced, dynamic);
+    // Claude Generated 2026 - the single point shows Do ▸ Advanced for its thread count only.
+    const bool singlePoint = task == SimulationConfig::Mode::SinglePoint;
+    if (m_doForm) {
+        for (QWidget* w : std::initializer_list<QWidget*>{ m_fpsLimitSpin, m_strideSpin, m_writeTrjCheck, m_perfCheck })
+            if (w)
+                m_doForm->setRowVisible(w, dynamic);
+    }
+    if (m_grabSection)
+        m_grabSection->setVisible(dynamic);
+    apply(m_doToggle, m_doAdvanced, dynamic || singlePoint);
 }
 
 // Claude Generated 2026 (Calculation panel redesign) - one grey line under the task's main
@@ -1852,7 +1890,8 @@ void SimulationControlWidget::setSinglePointBusy(bool busy, const QString& statu
     m_stepBtn->setEnabled(false);
     if (m_recipeButton)
         m_recipeButton->setEnabled(!busy);
-    for (QWidget* w : std::initializer_list<QWidget*>{ m_modeCombo, m_methodCombo, m_chargeSpin, m_spinSpin, m_gpuCombo })
+    for (QWidget* w : std::initializer_list<QWidget*>{ m_modeCombo, m_methodCombo, m_chargeSpin, m_spinSpin, m_gpuCombo,
+                                                       m_basisCombo, m_threadsSpin })
         if (w)
             w->setEnabled(!busy);
 #ifdef QURCUMA_REMOTE
@@ -1910,14 +1949,37 @@ void SimulationControlWidget::updateMethodRows()
     if (m_howAdvancedForm && m_basisCombo)
         m_howAdvancedForm->setRowVisible(m_basisCombo, usesBasis());
     updateAdvancedToggles();
+    updateQmCostNote();
+}
+
+// Claude Generated 2026 - native ab-initio QM (MD/Opt since Dec 2026): basis functions of the shown
+// structure (methodcatalog::estimatedBasisFunctions) and the cost per step, before the run starts.
+void SimulationControlWidget::updateQmCostNote()
+{
+    if (!m_qmCostNote || !m_methodCombo)
+        return;
+    const QString key = m_methodCombo->currentData().toString();
+    const methodcatalog::MethodInfo* m = methodcatalog::find(key);
+    if (!m || !m->abInitio || m_atoms.isEmpty()) {
+        m_qmCostNote->setVisible(false);
+        return;
+    }
+    const QString basis = m->basis ? m_basisCombo->currentData().toString() : QStringLiteral("MINIX");
+    QVector<int> z;
+    for (const MolAtom& a : m_atoms)
+        z << elem::atomicNumber(a.element);
+    const int nbf = methodcatalog::estimatedBasisFunctions(basis, z);
+    const int threads = methodcatalog::resolvedThreadsHere(m_threadsSpin ? m_threadsSpin->value() : 0, key, m_atoms.size());
+    m_qmCostNote->setText(methodcatalog::qmCostNote(currentTask(), basis, nbf, threads));
+    m_qmCostNote->setVisible(true);
 }
 
 bool SimulationControlWidget::usesBasis() const
 {
-    if (!m_methodCombo || currentTask() != SimulationConfig::Mode::SinglePoint)
+    if (!m_methodCombo)
         return false;
     const methodcatalog::MethodInfo* m = methodcatalog::find(m_methodCombo->currentData().toString());
-    return m && m->basis;
+    return m && m->basis && methodcatalog::suits(*m, currentTask());
 }
 
 SimulationConfig SimulationControlWidget::buildConfig() const
@@ -1936,6 +1998,7 @@ SimulationConfig SimulationControlWidget::buildConfig() const
     cfg.steps = (cfg.mode == SimulationConfig::Mode::GeometryOptimization)
         ? m_maxIterSpin->value() : m_stepsSpin->value();
     cfg.fpsLimit = m_fpsLimitSpin->value();
+    cfg.threads = m_threadsSpin->value();
     cfg.hmass = m_hmassSpin->value();
     // Thermostat (Claude Generated 2026)
     cfg.thermostat          = m_thermostatCombo->currentData().toString();
@@ -2055,7 +2118,7 @@ void SimulationControlWidget::applyConfig(const SimulationConfig& cfg)
 
     const QList<QWidget*> guarded = {
         m_modeCombo, m_methodCombo, m_basisCombo, m_chargeSpin, m_spinSpin, m_optimizerCombo, m_tempSlider,
-        m_timestepSpin, m_stepsSpin, m_maxIterSpin, m_fpsLimitSpin, m_hmassSpin, m_thermostatCombo, m_couplingSpin,
+        m_timestepSpin, m_stepsSpin, m_maxIterSpin, m_fpsLimitSpin, m_threadsSpin, m_hmassSpin, m_thermostatCombo, m_couplingSpin,
         m_andersenProbSpin, m_noseChainSpin, m_gpuCombo, m_writeTrjCheck, m_perfCheck,
         m_convergenceSpin, m_energyConvergenceSpin, m_optKeepParamsCheck, m_freezeCombo, m_freezeEdit,
         m_rattleCombo, m_rattle12Check,
@@ -2104,6 +2167,7 @@ void SimulationControlWidget::applyConfig(const SimulationConfig& cfg)
     else
         m_stepsSpin->setValue(cfg.steps);
     m_fpsLimitSpin->setValue(cfg.fpsLimit);
+    m_threadsSpin->setValue(qBound(0, cfg.threads, m_threadsSpin->maximum()));   // more than this machine has: all
     m_hmassSpin->setValue(cfg.hmass);
     selectData(m_thermostatCombo, cfg.thermostat);
     m_couplingSpin->setValue(cfg.thermostatCoupling);
@@ -2266,6 +2330,16 @@ void SimulationControlWidget::startWithConfig(const SimulationConfig& cfg)
         m_statusLabel->setText(tr("No molecule loaded."));
         return;
     }
+    // Claude Generated 2026 - what curcuma would refuse (a meta-GGA with unpaired electrons) is said
+    // here, before anything is set up.
+    {
+        const QString why = methodcatalog::refusal(cfg.method, cfg.mode, cfg.spin);
+        if (!why.isEmpty()) {
+            setState(tr("● Refused"), "#c0392b");
+            m_statusLabel->setText(why);
+            return;
+        }
+    }
     // Claude Generated 2026 (WP compute unification U1) - one start for every task: MD and
     // optimisation go to a SimulationBackend (here or on another computer), a single point to
     // MainWindow's CurcumaJob (always on this computer until U5), Monte Carlo nowhere yet.
@@ -2322,7 +2396,11 @@ void SimulationControlWidget::startWithConfig(const SimulationConfig& cfg)
 
     setRunning(true);
     setState(tr("● Running"), "#27ae60");  // green
-    m_statusLabel->setText(tr("Starting..."));
+    if (methodcatalog::isAbInitio(cfg.method))
+        m_statusLabel->setText(tr("Starting: the first SCF with gradient takes longest. Stop takes effect "
+                                  "after the current step (the SCF cannot be interrupted)."));
+    else
+        m_statusLabel->setText(tr("Starting..."));
     m_backend->start();
 }
 
@@ -2641,9 +2719,12 @@ void SimulationControlWidget::publishLiveState()
 
 void SimulationControlWidget::onStopClicked()
 {
-    if (m_backend)
+    if (m_backend) {
         m_backend->requestStop();
-    else if (m_spBusy)
+        // Claude Generated 2026 - curcuma's QM SCF has no in-process stop: the run ends after the step.
+        if (methodcatalog::isAbInitio(m_config.method))
+            m_statusLabel->setText(tr("Stopping after the current step (the SCF of this step runs to its end) ..."));
+    } else if (m_spBusy)
         emit singlePointCancelRequested();  // drops the result; the SCF runs to its end
 }
 
@@ -2988,6 +3069,10 @@ void SimulationControlWidget::setRunning(bool running)
     // m_fpsLimitSpin->setEnabled(!running);
     m_hmassSpin->setEnabled(!running);
     m_gpuCombo->setEnabled(!running);
+    if (m_threadsSpin)
+        m_threadsSpin->setEnabled(!running);   // read at the start of a run
+    if (m_basisCombo)
+        m_basisCombo->setEnabled(!running);
     m_writeTrjCheck->setEnabled(!running);
     m_perfCheck->setEnabled(!running);
     m_convergenceSpin->setEnabled(!running);

@@ -33,6 +33,7 @@ public:
         int frame = 0;
         quint64 requestId = 0;
         nci::Options options;  ///< thresholds and which interaction kinds to report
+        int threads = 1;       ///< Claude Generated 2026 - curcuma threads (Calculation panel setting, resolved)
     };
 
     explicit NciAnalysisWorker(QObject* parent = nullptr);

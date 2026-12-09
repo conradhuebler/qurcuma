@@ -1135,6 +1135,12 @@ if(TARGET Qt6::WebSockets)
     add_executable(test_remote_protocol tests/test_remote_protocol.cpp)
     target_link_libraries(test_remote_protocol PRIVATE qurcuma_remote)
     add_test(NAME remote_protocol COMMAND test_remote_protocol)  # Claude Generated 2026
+    # Claude Generated 2026 - SimulationWorker with native QM (basis, threads, refusals) and the
+    # bench mode for the per-step timings (docs/WP-compute-unification.md section 8).
+    add_executable(test_simworker tests/test_simworker.cpp)
+    target_link_libraries(test_simworker PRIVATE qurcuma_remote)
+    add_test(NAME simworker COMMAND test_simworker)
+    set_tests_properties(simworker PROPERTIES LABELS qurcuma)
     set_tests_properties(remote_protocol PROPERTIES LABELS qurcuma)
     add_executable(test_remote_loopback tests/test_remote_loopback.cpp)
     target_link_libraries(test_remote_loopback PRIVATE qurcuma_remote)

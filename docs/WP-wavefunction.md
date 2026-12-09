@@ -75,10 +75,10 @@ Wish: orbitals and density for curcuma's own QM methods, not only GFN. Input: cu
 - Errors name the missing or wrong piece (no orbitals block, type code out of 0-34, transform shape or entry, missing beta block, unknown method).
 
 ### Panel and job
-- Methods (single point only, `methodcatalog.h`): hf, hf-3c, lda, pbe, pbe-d4, b3lyp, b3lyp-d4, tpss, tpss-d4, scan, scan-d4. Not offered for MD/Opt (seconds per step, and SimulationWorker passes no basis/threads). The old row "HF-3c (ORCA)" was wrong for this curcuma: `hf-3c` is native, ORCA's is `orca-hf-3c`.
+- Methods (`methodcatalog.h`): hf, hf-3c, lda, pbe, pbe-d4, b3lyp, b3lyp-d4, tpss, tpss-d4, scan, scan-d4. Until Dec 9, 2026 single point only; since then also MD and optimisation, with basis and threads ([WP-compute-unification.md](WP-compute-unification.md) section 8). The old row "HF-3c (ORCA)" was wrong for this curcuma: `hf-3c` is native, ORCA's is `orca-hf-3c`.
 - Charge and spin: honoured; spin > 0 gives UHF/UKS (curcuma `-qm.reference auto`). tpss/scan (and -d4) refuse an open shell (`Honoured::Refused`: field shown, warning, curcuma's error shown).
 - Basis: How ▸ Advanced, the 14 built-in names of curcuma's `-basis` PARAM, default def2-SVP; `SimulationConfig::basis` (JSON key `basis`, a recipe keeps it). HF-3c always MINIX.
-- Job `wavefunction`: any `methodcatalog::writesWavefunction` method; passes `basis` and `threads` = ideal thread count (curcuma's qm module defaults to 1 thread). Result names basis and basis-function count.
+- Job `wavefunction`: any `methodcatalog::writesWavefunction` method; passes `basis` and `threads` (the panel's setting, Auto = every core for QM; curcuma's qm module defaults to 1 thread). Result names basis and basis-function count.
 - Size warning at start from `methodcatalog::estimatedBasisFunctions` (rounded def2 counts per element row): above 350 "may take a minute or more", above 1000 "many minutes or hours"; both say that Stop only drops the result.
 - Stop: as for GFN. curcuma's QM SCF has no in-process hook either; it polls a `stop` file in the CWD only with `wf_save` (`QMEngine::wfStopRequested`), which would also end an interactive MD, so it is not used.
 

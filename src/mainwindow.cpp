@@ -371,11 +371,18 @@ void MainWindow::createToolbars()
 
     toolbar->addSeparator();
 
-    toolbar->addWidget(new QLabel(tr(" Threads: ")));
+    // Claude Generated 2026 - only OMP_NUM_THREADS of the external program CalculationRunner starts
+    // (curcuma, xtb, ORCA as a process). The calculations qurcuma runs itself take their thread count
+    // from the Calculation panel (Do > Advanced > Threads).
+    auto* externalThreadsLabel = new QLabel(tr(" External threads: "));
+    toolbar->addWidget(externalThreadsLabel);
     m_threads = new QSpinBox;
     m_threads->setRange(1, QThread::idealThreadCount());
     m_threads->setValue(1);
-    m_threads->setToolTip(tr("Number of parallel threads for calculation"));
+    m_threads->setToolTip(tr("Threads of the external program started with Start (sets its OMP_NUM_THREADS).\n"
+                             "No effect on MD, optimisation, single points or orbitals in the Calculation panel:\n"
+                             "those use Calculation > Do > Advanced > Threads."));
+    externalThreadsLabel->setToolTip(m_threads->toolTip());
     toolbar->addWidget(m_threads);
 
     m_uniqueFileNames = new QCheckBox(tr("Unique filenames"));
@@ -6161,6 +6168,7 @@ void MainWindow::startNciAnalysis(int source)
     request.frame = m_moleculeView->getCurrentFrame();
     request.options = m_moleculeView->getNciOptions();
     request.requestId = ++m_nciRequestId;
+    request.threads = inProcessThreads(request.method, request.atoms.size());
 
     if (m_nciDock) {
         m_nciDock->setBusy(true);
@@ -7001,6 +7009,8 @@ void MainWindow::requestCharges()
     request.id = ++m_chargeRequestId;
     request.source = static_cast<ChargeWorker::Source>(source);
     request.atoms = atoms;
+    request.threads = inProcessThreads(source == int(ChargeWorker::Source::Eeq) ? QStringLiteral("gfnff")
+                                                                                : QStringLiteral("gfn2"), atoms.size());
     m_pendingChargesKey = key;
     m_pendingChargesSource = source;
     m_chargeWorker->supersede(request.id);
@@ -7060,6 +7070,14 @@ bool sameAtoms(const QVector<moldata::Atom>& a, const QVector<moldata::Atom>& b)
 }
 }  // namespace
 
+// Claude Generated 2026 - the Calculation panel's thread setting (Do > Advanced, 0 = Auto) resolved for
+// one in-process calculation of @p method on @p atoms atoms (charges, NCI analysis).
+int MainWindow::inProcessThreads(const QString& method, int atoms) const
+{
+    const int setting = m_simulationControlWidget ? m_simulationControlWidget->currentConfig().threads : 0;
+    return methodcatalog::resolvedThreadsHere(setting, method, atoms);
+}
+
 void MainWindow::startSinglePoint(const SimulationConfig& cfg)
 {
     if (!m_simulationControlWidget || !m_moleculeView)
@@ -7094,6 +7112,9 @@ void MainWindow::startSinglePoint(const SimulationConfig& cfg)
     request.spin = cfg.spin;
     request.controller.insert(QStringLiteral("method"), cfg.method);
     request.controller.insert(QStringLiteral("gpu"), cfg.gpu);
+    // Claude Generated 2026 - the panel's thread setting (Do > Advanced), resolved for this method and size.
+    request.controller.insert(QStringLiteral("threads"),
+        methodcatalog::resolvedThreadsHere(cfg.threads, cfg.method, atoms.size()));
     QString error;
     int position = 0;
     const QString id = m_curcumaJob->start(request, &error, &position);
@@ -7212,8 +7233,9 @@ void MainWindow::startWavefunctionCalculation(const SimulationConfig& cfg)
     QString sizeWarning;
     if (nativeQm) {
         request.controller.insert(QStringLiteral("basis"), basis);
-        // curcuma's qm module runs on 1 thread by default; the SCF is the only work of this job.
-        request.controller.insert(QStringLiteral("threads"), std::max(1, QThread::idealThreadCount()));
+        // curcuma's qm module runs on 1 thread by default; the panel's setting (Auto: every core for QM).
+        request.controller.insert(QStringLiteral("threads"),
+            methodcatalog::resolvedThreadsHere(cfg.threads, methodKey, atoms.size()));
         QVector<int> z;
         for (const moldata::Atom& a : atoms)
             z << elem::atomicNumber(a.element);

@@ -2,6 +2,17 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - Thread-Zahl wirkt auf die OpenMP-Bibliotheken
+
+- **`qurcuma::setComputeThreads`** (`src/blasthreads.h`) setzt am Anfang jeder Rechnung im Programm (SimulationWorker, CurcumaJob, Ladungs- und NCI-Worker) die OpenMP-Teamgröße des rechnenden Threads (und MKL). Vorher lief die Matrixrechnung (System-OpenBLAS, OpenMP) bei "1 Thread" mit dem OpenMP-Standard von 32 Threads: Wasser B3LYP/def2-SVP 1.55 s je MD-Schritt, jetzt 0.178 s bei CPU/Wall 1.00; GFN2 mit 231 Atomen und 8 Threads 0.41 s → 0.27 s. Test `simworker`.
+
+## Dezember 2026 - Ab-initio-QM in MD/Optimierung, eine Thread-Einstellung (WP compute unification, Abschnitt 8)
+
+- **MD und Optimierung mit HF, HF-3c, LDA, PBE(-D4), B3LYP(-D4), TPSS(-D4), SCAN(-D4)** (🤖, ⚙️): alle haben in curcuma einen analytischen Gradienten; Basis und Threads gehen jetzt in den MD- und Optimierungs-Controller (vorher: def2-SVP, 1 Thread). Koffein B3LYP/def2-SVP 7,8 s statt 122 s pro MD-Schritt, HF-3c 0,54 s statt 5,1 s (16 Threads, CPU).
+- **Ablehnung vor dem Start**: TPSS/SCAN mit ungepaarten Elektronen (curcuma hat kein UKS dafür) im Panel und im Worker, also auch auf einem Server. Eine QM-Optimierung endet bei Konvergenz statt in der Keep-alive-Schleife; Stop wirkt nach dem laufenden Schritt; Hinweis unter der Methode mit Basisfunktionen und Kosten pro Schritt.
+- **Threads** (Do ▸ Advanced, Auto): für MD, Optimierung, Single Point/Orbitale, Ladungen und NCI; Auto nach Methode und Größe (QM alle physischen Kerne, GFN/Kraftfeld 1/4/8), gemessen auf 16 Kernen; 32 Hardware-Threads waren bis zehnmal langsamer. Lesson-JSON `threads` (alte Dateien: Auto), Rezepte lassen den Wert stehen; der Server löst Auto auf seinen eigenen Kernen auf.
+- **Toolbar „External threads“**: setzt nur `OMP_NUM_THREADS` des externen Programms; vorher hieß es „Threads“ und wirkte auf keine Rechnung im Programm. Geprüft: ctest 19/19 (neu `simworker`), Loopback mit HF-3c, GUI headless (Wasser, Koffein, Stop mitten in B3LYP-MD). Nicht geprüft: Aussehen durch den Operator, ssh, GPU, die übrigen Funktionale in MD.
+
 ## Dezember 2026 - Windows (MSVC) und macOS in der CI
 
 - **curcuma-Zweig `fix/msvc-macos-portability`** (am 9. Dezember in curcuma `master` übernommen, `767e7093`; GIT_TAG wieder `master`): Includes außerhalb von x86_64-/POSIX-Weichen, `__declspec(noinline)`, MSVC-OpenMP mit `-openmp:experimental` (simd) und OpenMP-2.0-tauglichen Schleifen, `link.h`/`dlinfo` nur unter Linux. Lauf 48128157853: Windows und Linux grün (🤖, ⚙️); macOS in Lauf 48150294558 offen.

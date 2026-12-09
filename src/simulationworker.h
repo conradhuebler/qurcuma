@@ -53,9 +53,14 @@ struct SimulationConfig {
     Mode mode = Mode::MolecularDynamics;
     QString method = "gfnff";     // Energy method: gfnff / uff / gfn2 / gfn1
     QString optimizer = "ancopt";  // Opt algorithm: ancopt / lbfgspp / native_lbfgs / native_diis
-    // Claude Generated 2026 - basis set of the native ab-initio QM methods (single point with orbitals;
-    // curcuma -basis, default as curcuma's qm module). Ignored by every other method.
+    // Claude Generated 2026 - basis set of the native ab-initio QM methods (single point, MD and
+    // optimisation; curcuma -basis, default as curcuma's qm module). Ignored by every other method.
     QString basis = "def2-SVP";
+    // Claude Generated 2026 - threads of the in-process calculation (curcuma "threads": GFN-FF thread
+    // pool, GFN1/GFN2 intra threads, the QM engine's OpenMP loops). 0 = Auto, resolved per method and
+    // size by methodcatalog::resolvedThreads on the machine that runs it (a remote server uses its own
+    // core count). Not the toolbar's "External threads" (OMP_NUM_THREADS of a started program).
+    int threads = 0;
     // Claude Generated 2026 - curcuma primary parameters "charge" and "spin" (MD + Opt).
     // curcuma's spin counts unpaired electrons: 0 = singlet, 1 = doublet, 2 = triplet.
     int charge = 0;
@@ -241,6 +246,12 @@ public:
     /** @brief Canonical names of every simplemd parameter that block can contain, with
      *  every feature switched on. The All parameters tab shows them read-only. */
     static QStringList handSimplemdKeys();
+    /** @brief The curcuma controller of an MD run / the energy controller of an optimisation for
+     *  @p cfg with @p threads (already resolved). Claude Generated 2026, for test_simworker. */
+    static QJsonObject mdController(const SimulationConfig& cfg, int threads);
+    static QJsonObject energyController(const SimulationConfig& cfg, int threads);
+    /** @brief cfg.threads resolved for this machine, method and molecule (Auto = 0). */
+    int threadCount() const;
 
     /** @brief Enable the live non-covalent interaction overlay for this run.
      *
@@ -364,6 +375,7 @@ private:
     /// topology events of this step into the frame. No-op unless the run is reactive.
     void collectReactiveTopology(SimulationFrame& frame);
     void finalizeMDRun();       // stop timer, finalizeRun, emit finished with the engine's reason
+    bool refuseEarly();         // Claude Generated 2026 - methodcatalog::refusal before the start
     void runOptimization();     // synchronous — drives its own step callback inside Optimizer::Optimize()
 
     // moleculeToAtoms() is defined in simulationworker.cpp only (uses curcuma Molecule type,

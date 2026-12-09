@@ -342,8 +342,29 @@ int main()
         const QStringList sp = methodcatalog::offered(M::SinglePoint, plain);
         check(sp.contains(QStringLiteral("hf")) && sp.contains(QStringLiteral("b3lyp")) && sp.contains(QStringLiteral("scan-d4")),
             "a single point offers HF and the DFT functionals");
-        check(!md.contains(QStringLiteral("hf")) && !methodcatalog::offered(M::GeometryOptimization, all).contains(QStringLiteral("b3lyp")),
-            "the ab-initio methods are not offered for MD or optimisation");
+        // Claude Generated 2026 - since Dec 2026 every native QM method (all have an analytic gradient in
+        // curcuma) is offered for MD and optimisation too; Monte Carlo (an SCF per move) does not get them.
+        for (const char* qm : { "hf", "hf-3c", "lda", "pbe", "pbe-d4", "b3lyp", "b3lyp-d4", "tpss", "tpss-d4", "scan", "scan-d4" }) {
+            check(md.contains(QLatin1String(qm)) && methodcatalog::offered(M::GeometryOptimization, plain).contains(QLatin1String(qm))
+                    && !methodcatalog::offered(M::MonteCarlo, all).contains(QLatin1String(qm)) && methodcatalog::isAbInitio(QLatin1String(qm)),
+                std::string("native QM offered for MD and optimisation, not MC: ") + qm);
+        }
+        check(methodcatalog::find(QStringLiteral("hf-3c"))->gradient, "HF-3c has a gradient (D3, gCP and SRB included)");
+        check(!methodcatalog::isAbInitio(QStringLiteral("gfn2")) && !methodcatalog::isAbInitio(QStringLiteral("gfnff")),
+            "GFN methods are not native ab-initio QM");
+        check(methodcatalog::refusal(QStringLiteral("tpss"), M::MolecularDynamics, 1).contains(QStringLiteral("closed shell only"))
+                && methodcatalog::refusal(QStringLiteral("scan-d4"), M::GeometryOptimization, 2).contains(QStringLiteral("closed shell only"))
+                && methodcatalog::refusal(QStringLiteral("tpss"), M::MolecularDynamics, 0).isEmpty()
+                && methodcatalog::refusal(QStringLiteral("b3lyp"), M::MolecularDynamics, 1).isEmpty()
+                && methodcatalog::refusal(QStringLiteral("hf-3c"), M::GeometryOptimization, 1).isEmpty(),
+            "refusal: a meta-GGA with unpaired electrons, nothing else");
+        check(methodcatalog::refusal(QStringLiteral("eht"), M::MolecularDynamics, 0).contains(QStringLiteral("no analytic gradient"))
+                && methodcatalog::refusal(QStringLiteral("eht"), M::SinglePoint, 0).isEmpty(),
+            "refusal: EHT in MD (no gradient), not in a single point");
+        check(methodcatalog::qmCostNote(M::MolecularDynamics, QStringLiteral("def2-SVP"), 246, 16).contains(QStringLiteral("246"))
+                && methodcatalog::qmCostNote(M::MolecularDynamics, QStringLiteral("def2-SVP"), 246, 16).contains(QStringLiteral("after the current step"))
+                && methodcatalog::qmCostNote(M::SinglePoint, QStringLiteral("MINIX"), 20, 1).contains(QStringLiteral("drops the result")),
+            "QM cost note names the basis size and when Stop acts");
         check(methodcatalog::writesWavefunction(QStringLiteral("b3lyp-d4")) && methodcatalog::writesWavefunction(QStringLiteral("hf-3c"))
                 && methodcatalog::writesWavefunction(QStringLiteral("gfn2")) && !methodcatalog::writesWavefunction(QStringLiteral("pm3")),
             "orbitals: GFN1/GFN2 and the native QM methods, not NDDO");
@@ -367,6 +388,45 @@ int main()
             check(back.basis == QStringLiteral("def2-TZVP") && back.method == QStringLiteral("b3lyp"),
                 "basis survives the JSON round trip");
             check(simConfigFromJson(QJsonObject()).basis == methodcatalog::defaultBasis(), "an old file without basis reads the default");
+        }
+        // Claude Generated 2026 - thread setting: JSON round trip, old files, recipes, resolution.
+        {
+            SimulationConfig c;
+            c.mode = M::MolecularDynamics;
+            c.method = QStringLiteral("b3lyp");
+            c.threads = 6;
+            const QJsonObject j = simConfigToJson(c);
+            check(j.value(QStringLiteral("threads")).toInt() == 6 && simConfigFromJson(j).threads == 6,
+                "threads survive the JSON round trip");
+            check(simConfigFromJson(simConfigToJson(simConfigFromJson(j))) .threads == 6
+                    && simConfigToJson(simConfigFromJson(j)) == j,
+                "threads: a second round trip gives the same JSON");
+            check(SimulationConfig().threads == 0 && simConfigFromJson(QJsonObject()).threads == 0,
+                "default and an old file without the key: Auto (0)");
+            QJsonObject bad = j;
+            bad.insert(QStringLiteral("threads"), -3);
+            check(simConfigFromJson(bad).threads == 0, "a negative stored value reads as Auto");
+            check(!recipes::protocolOf(c).contains(QStringLiteral("threads")), "a recipe does not store the thread count");
+            SimulationRecipe r;
+            r.protocol = recipes::protocolOf(SimulationConfig());
+            r.protocol.insert(QStringLiteral("threads"), 2);
+            check(recipes::apply(c, r).threads == 6, "a recipe does not change the thread count");
+            check(methodcatalog::resolvedThreads(4, QStringLiteral("gfnff"), 100, 32) == 4
+                    && methodcatalog::resolvedThreads(64, QStringLiteral("hf"), 3, 16) == 16
+                    && methodcatalog::resolvedThreads(0, QStringLiteral("hf"), 3, 16) == 16
+                    && methodcatalog::resolvedThreads(0, QStringLiteral("hf"), 3, 16, 32) == 16
+                    && methodcatalog::resolvedThreads(32, QStringLiteral("hf"), 3, 16, 32) == 32
+                    && methodcatalog::autoCores(1) == 1 && methodcatalog::resolvedThreadsHere(0, QStringLiteral("hf"), 3) >= 1,
+                "threads: a set value (at most the logical cores); Auto gives QM every physical core");
+            check(methodcatalog::resolvedThreads(0, QStringLiteral("gfnff"), 24, 32) == 1
+                    && methodcatalog::resolvedThreads(0, QStringLiteral("gfnff"), 231, 32) == 4
+                    && methodcatalog::resolvedThreads(0, QStringLiteral("gfnff"), 1410, 32) == 8
+                    && methodcatalog::resolvedThreads(0, QStringLiteral("gfn2"), 24, 32) == 1
+                    && methodcatalog::resolvedThreads(0, QStringLiteral("gfn2"), 66, 32) == 4
+                    && methodcatalog::resolvedThreads(0, QStringLiteral("gfn2"), 231, 32) == 8
+                    && methodcatalog::resolvedThreads(0, QStringLiteral("gfn2"), 231, 2) == 2
+                    && methodcatalog::resolvedThreads(0, QStringLiteral("b3lyp"), 24, 1) == 1,
+                "threads Auto: by method and size, at most the cores");
         }
         const QStringList verbs = methodcatalog::curcumaVerbs();
         check(verbs.contains(QStringLiteral("-sp")) && verbs.contains(QStringLiteral("-hessian"))

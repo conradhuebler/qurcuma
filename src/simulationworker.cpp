@@ -3,6 +3,8 @@
 // Claude Generated - Interactive Simulation Integration (stepwise API)
 
 #include "simulationworker.h"
+#include "blasthreads.h"  // Claude Generated 2026 - OpenMP team size of the calculating thread
+#include "methodcatalog.h"  // Claude Generated 2026 - threads (Auto) and the native QM rows
 
 #include "external/json.hpp"
 #include <src/core/parameter_registry.h>
@@ -198,7 +200,8 @@ QJsonObject mdRunRecord(const SimulationConfig& cfg, const json& simplemd, int a
     return runRecord(cfg, QStringLiteral("md"), atoms, changed);
 }
 
-QJsonObject optRunRecord(const SimulationConfig& cfg, const json& sent, const json& defaults, int atoms)
+QJsonObject optRunRecord(const SimulationConfig& cfg, const json& sent, const json& defaults, int atoms,
+                         const json& energyController)
 {
     static const std::set<std::string> fixedByQurcuma = { "verbosity", "max_energy_rise", "single_step_mode" };
     QJsonArray changed;
@@ -215,6 +218,15 @@ QJsonObject optRunRecord(const SimulationConfig& cfg, const json& sent, const js
         changed.append(changeEntry("charge", json(cfg.charge), &zero, "simulation"));
     if (cfg.spin != 0)
         changed.append(changeEntry("spin", json(cfg.spin), &zero, "simulation"));
+    // Claude Generated 2026 - threads (curcuma default 1) and the QM basis set travel in the energy controller.
+    const json one = 1;
+    if (energyController.value("threads", 1) != 1)
+        changed.append(changeEntry("threads", energyController["threads"], &one, "simulation"));
+    if (energyController.contains("basis")) {
+        const json def2svp = methodcatalog::defaultBasis().toStdString();
+        if (energyController["basis"] != def2svp)
+            changed.append(changeEntry("basis", energyController["basis"], &def2svp, "simulation"));
+    }
     return runRecord(cfg, QStringLiteral("opt"), atoms, changed);
 }
 
@@ -227,10 +239,13 @@ QJsonObject optRunRecord(const SimulationConfig& cfg, const json& sent, const js
 // and no trajectory file for a single click. dump_frequency=1 is required so
 // SimpleMD::step() refreshes the molecule geometry every step (the interactive
 // viewer needs each frame; the default 50 returns stale positions 49/50 steps).
-json buildSimplemdParams(const SimulationConfig& cfg, bool singleStep)
+json buildSimplemdParams(const SimulationConfig& cfg, bool singleStep, int threads)
 {
     json p;
     p["method"] = cfg.method.toStdString();
+    // Claude Generated 2026 - also in this block: SimpleMD builds its energy calculator from the
+    // simplemd scope first, so a "threads" here wins over the top-level one (simplemd.cpp ~1029).
+    p["threads"] = threads;
     p["charge"] = cfg.charge;
     p["spin"] = cfg.spin;
     p["temperature"] = cfg.temperature;
@@ -267,14 +282,32 @@ json buildSimplemdParams(const SimulationConfig& cfg, bool singleStep)
 // Claude Generated 2026 - Wrap the simplemd params in the full curcuma controller
 // (global method/gpu/verbosity + optional GFN-FF topology mode). Shared by startMD
 // and stepOnce so both build an identical controller shape.
-json buildMdController(const SimulationConfig& cfg, bool singleStep)
+// Claude Generated 2026 - What the native ab-initio QM engine needs beyond the method: the basis set
+// (HF-3c is defined with MINIX and gets none) and the thread count (curcuma's qm module defaults to 1).
+// QMMethod::engineConfig merges the top level of the method config below its "qm" scope, so flat keys
+// reach the engine, as in CurcumaJob's wavefunction job. Charge and spin travel on the molecule; spin > 0
+// gives UHF/UKS (qm.reference auto). The SCF warm start from the previous step's orbitals is curcuma's
+// default (qm.scf_warm_start true) and stays on.
+void applyQmParams(const SimulationConfig& cfg, json& c)
+{
+    const methodcatalog::MethodInfo* m = methodcatalog::find(cfg.method);
+    if (!m || !m->abInitio)
+        return;
+    if (m->basis && !cfg.basis.isEmpty())
+        c["basis"] = cfg.basis.toStdString();
+}
+
+json buildMdController(const SimulationConfig& cfg, bool singleStep, int threads)
 {
     json controller;
-    controller["simplemd"] = buildSimplemdParams(cfg, singleStep);
+    controller["simplemd"] = buildSimplemdParams(cfg, singleStep, threads);
     controller["global"]["method"] = cfg.method.toStdString();
     controller["global"]["gpu"] = cfg.gpu.toStdString();
     controller["global"]["verbosity"] = 0;
+    controller["global"]["threads"] = threads;
+    controller["threads"] = threads;
     controller["verbosity"] = 0;
+    applyQmParams(cfg, controller);
     // GFN-FF topology mode (auto/constant/react); ignored for other methods.
     if (cfg.method == "gfnff") {
         controller["global"]["topology_mode"] = cfg.topologyMode.toStdString();
@@ -296,12 +329,14 @@ json buildMdController(const SimulationConfig& cfg, bool singleStep)
 
 // Claude Generated 2026 - Energy-calculator controller shared by the optimizer
 // paths (runOptimization + single-step stepOnce).
-json buildEnergyController(const SimulationConfig& cfg)
+json buildEnergyController(const SimulationConfig& cfg, int threads)
 {
     json c;
     c["method"] = cfg.method.toStdString();
     c["gpu"] = cfg.gpu.toStdString();
     c["verbosity"] = 0;
+    c["threads"] = threads;   // EnergyCalculator::setThreadCount (GFN-FF, GFN1/2) and the QM engine
+    applyQmParams(cfg, c);
     return c;
 }
 
@@ -331,7 +366,8 @@ QJsonObject SimulationWorker::handSimplemdParams(const SimulationConfig& cfg)
 {
     SimulationConfig handOnly = cfg;
     handOnly.mdExtraParams = QJsonObject();
-    const json p = buildSimplemdParams(handOnly, /*singleStep=*/false);
+    const json p = buildSimplemdParams(handOnly, /*singleStep=*/false,
+        methodcatalog::resolvedThreadsHere(cfg.threads, cfg.method, 0));
     QJsonObject out;
     for (auto it = p.begin(); it != p.end(); ++it)
         out.insert(QString::fromStdString(canonicalSimplemdName(it.key())), toQJson(it.value()));
@@ -351,6 +387,34 @@ QStringList SimulationWorker::handSimplemdKeys()
     all.tempSchedule = QStringLiteral("300:steps:1");
     all.tempRegions.push_back(TempRegion{});
     return handSimplemdParams(all).keys();
+}
+
+// Claude Generated 2026 - the controllers a run would hand curcuma, for tests and the run log.
+QJsonObject SimulationWorker::mdController(const SimulationConfig& cfg, int threads)
+{
+    return toQJson(buildMdController(cfg, /*singleStep=*/false, threads)).toObject();
+}
+
+QJsonObject SimulationWorker::energyController(const SimulationConfig& cfg, int threads)
+{
+    return toQJson(buildEnergyController(cfg, threads)).toObject();
+}
+
+int SimulationWorker::threadCount() const
+{
+    return methodcatalog::resolvedThreadsHere(m_config.threads, m_config.method, m_initialAtoms.size());
+}
+
+// Claude Generated 2026 - a task curcuma would refuse (a meta-GGA with unpaired electrons, a method
+// without gradient) is named before anything is built; true when the run was refused.
+bool SimulationWorker::refuseEarly()
+{
+    const QString why = methodcatalog::refusal(m_config.method, m_config.mode, m_config.spin);
+    if (why.isEmpty())
+        return false;
+    emit errorOccurred(why);
+    emit finished(why, true);
+    return true;
 }
 
 SimulationWorker::SimulationWorker(QObject* parent)
@@ -528,6 +592,8 @@ void SimulationWorker::stepOnce()
 
     m_stopRequested.storeRelaxed(0);
     m_lastEmitTimer.start();
+    if (refuseEarly())
+        return;
 
     switch (m_config.mode) {
     case SimulationConfig::Mode::MolecularDynamics: {
@@ -539,7 +605,8 @@ void SimulationWorker::stepOnce()
         // handled by the standard setMolecule() path before the call.
         // Single-step MD uses the SAME controller builder as startMD (singleStep =
         // one step + no trajectory file), so the two paths cannot diverge again.
-        json controller = buildMdController(m_config, /*singleStep=*/true);
+        qurcuma::setComputeThreads(threadCount());
+        json controller = buildMdController(m_config, /*singleStep=*/true, threadCount());
 
         auto md = std::make_unique<SimpleMD>(controller, true);
         md->setMolecule(atomsToMolecule(m_initialAtoms));
@@ -574,7 +641,8 @@ void SimulationWorker::stepOnce()
         // Single iteration; shares the optimizer/energy config builders with
         // runOptimization (singleStep = one iteration + single_step_mode).
         json opt_config = buildOptConfig(m_config, /*singleStep=*/true);
-        json energy_controller = buildEnergyController(m_config);
+        qurcuma::setComputeThreads(threadCount());
+        json energy_controller = buildEnergyController(m_config, threadCount());
 
         try {
             EnergyCalculator calc(m_config.method.toStdString(), energy_controller);
@@ -682,6 +750,8 @@ void SimulationWorker::run()
 
     m_stopRequested.storeRelaxed(0);
     m_pauseRequested.storeRelaxed(0);
+    if (refuseEarly())
+        return;
 
     // Claude Generated 2026 - Remove a stale curcuma "stop" file from the
     // working directory before starting. curcuma's SimpleMD::step() aborts the
@@ -786,7 +856,8 @@ void SimulationWorker::startMD()
     // Continuous run: build the controller from the shared source of truth (see
     // buildSimplemdParams). singleStep=false → full run length + trajectory file
     // per the user's writeTrajectory setting.
-    json controller = buildMdController(m_config, /*singleStep=*/false);
+    qurcuma::setComputeThreads(threadCount());
+    json controller = buildMdController(m_config, /*singleStep=*/false, threadCount());
 
     // Claude Generated 2026 - Live interaction overlay: GFN-FF rebuilds its HB/XB
     // lists only when its RMSD trigger fires, so the lists would visibly lag the
@@ -1069,6 +1140,11 @@ void SimulationWorker::finalizeMDRun()
             reason = tr("%1 (after %2 steps)")
                          .arg(QString::fromStdString(m_md->stopReasonText()))
                          .arg(m_md->stepCount());
+            // Claude Generated 2026 - SimpleMD calls a failed energy "unstable"; curcuma's own text
+            // (unconverged SCF, refused open shell, ...) says why.
+            EnergyCalculator* calc = m_md->energyCalculator();
+            if (aborted && calc && calc->Error() && !calc->ErrorMessage().empty())
+                reason += QStringLiteral(": ") + QString::fromStdString(calc->ErrorMessage());
         }
         m_md->finalizeRun();
         m_md.reset();
@@ -1085,7 +1161,8 @@ void SimulationWorker::runOptimization()
     // from the minimum (raising the energy); the default guard would otherwise
     // abort with an empty result and snap the grabbed geometry back each cycle.
     json opt_config = buildOptConfig(m_config, /*singleStep=*/false);
-    json energy_controller = buildEnergyController(m_config);
+    qurcuma::setComputeThreads(threadCount());
+    json energy_controller = buildEnergyController(m_config, threadCount());
 
     Molecule mol = atomsToMolecule(m_initialAtoms);
     mol.setCharge(m_config.charge);  // read by the optimizer's energy calculator
@@ -1139,7 +1216,7 @@ void SimulationWorker::runOptimization()
             if (!frozen.empty())
                 optimizer->setConstraints(frozen);
             if (!m_config.optSingleShot)  // the builder's clean-up is not a user run
-                emit runParameters(optRunRecord(m_config, opt_config, defaults, m_initialAtoms.size()));
+                emit runParameters(optRunRecord(m_config, opt_config, defaults, m_initialAtoms.size(), energy_controller));
         }
 
         // Per-step callback: throttle-then-emit, same cadence model as runMD().
@@ -1252,7 +1329,10 @@ void SimulationWorker::runOptimization()
 
             // Claude Generated 2026 - Builder "Relax": one bounded pass, then done.
             // The keep-alive restarts below exist only for the interactive grab.
-            if (m_config.optSingleShot)
+            // Claude Generated 2026 - native ab-initio QM: also one pass. Each keep-alive restart
+            // evaluates the start point again (one SCF with gradient, seconds), so an idle restart
+            // loop at the minimum would keep the CPU busy for nothing. A grab still acts while it runs.
+            if (m_config.optSingleShot || methodcatalog::isAbInitio(m_config.method))
                 break;
 
             // Anti-spin: when it converged in ~0 iterations (idle at the minimum,
