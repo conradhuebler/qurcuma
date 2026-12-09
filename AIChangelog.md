@@ -8,6 +8,16 @@ Newest first; one line per fact. Entries from August 2026 and earlier: [docs/cha
 - **Abbruch-Erkennung im Simulation-Panel**: Flag `simulationAborted` statt Prüfung auf den englischen Anfang "Aborted" der (übersetzten) Endzeile.
 - Geprüft: Build, qmllint, Panels headless mit deutscher und englischer `.qm`. Nicht geprüft: Headset, Umschalten in laufender Sitzung, Platz der deutschen Texte in den Panels.
 
+## Dezember 2026 - Lösungsmittelboxen mit Zieldichte
+
+- **Füllen bis zur Zieldichte** (Structure ▸ Fill Container…, LLM `fill_container`): die Dichte bezieht sich auf den ganzen Containerinhalt, dieselbe Zahl, die die MD meldet. Was zufällig nicht hineinpasst, schiebt eine Starrkörper-Relaxation (Packmols Überlappungsfunktion) zurecht; so erreichen auch Benzol und Cyclohexan ihre Flüssigdichte, die das zufällige Einsetzen allein nur zu 50–80 % schaffte.
+- **Nachfüllen ohne wachsende Box**: `fill_container` packt standardmäßig in den gesetzten Container; schon vorhandene Moleküle weichen als starre Körper aus, das größte (das Solut) bleibt stehen. Anzahl + Dichte ergeben einen Würfel; eine neue Box wird bei einer Dichtefüllung zur Wand, bei pbc wird periodisch gepackt.
+- **Lösungsmittel**: Methanol, Ethanol, Acetonitril, Aceton, DMSO, Chloroform, Dichlormethan, THF und Toluol neu in der Bibliothek (Kategorie Solvents, mit Wasser, Benzol, Cyclohexan), jeweils mit Flüssigdichte bei 25 °C; `list_fragments` nennt sie. Ein Molekül aus einer Datei geht ebenfalls (Dialog „From file…“, Tool `molecule_file`).
+
+## Dezember 2026 - Beispiel-Lessons
+
+- **File ▸ Lesson ▸ Example Lessons** (🤖, gebaut, in der GUI nicht geprüft): Ammoniak, Haber-Bosch, Döbereiner, H2 auf Platin, heiße Gasmischungen.
+
 ## November 2026 - VR-Bedienbarkeit nach dem UX-Test
 
 - **VR-Fortbewegung**: Tempo-Stufen Langsam/Normal/Schnell (15/35/90 cm/s, vorher 150), Stick-Kennlinie quadratisch, sanftes Anfahren/Bremsen, Komfort-Vignette beim Gehen (`VrVignette.qml`); Plan und Befunde in [docs/WP-vr-usability.md](docs/WP-vr-usability.md).
