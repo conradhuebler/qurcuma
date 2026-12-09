@@ -5,7 +5,7 @@
 // It stays visible when the panels are hidden, so the way back is always in sight. A lit button means
 // the panel is shown. B / Y on either controller hides or shows all panels at once (viewerxr.qml).
 //   vrScene: VrScene (structureVisible, simulationVisible, viewVisible, helpVisible, tutorialVisible,
-//            startTutorial())
+//            resumeTutorial(): reopens at the current step)
 import QtQuick
 import "VrStyle.js" as Style
 
@@ -76,7 +76,7 @@ Rectangle {
                 if (bar.vrScene.tutorialVisible)
                     bar.vrScene.tutorialVisible = false
                 else
-                    bar.vrScene.startTutorial()
+                    bar.vrScene.resumeTutorial()
             }
         }
     }

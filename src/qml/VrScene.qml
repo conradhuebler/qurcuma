@@ -19,7 +19,7 @@
 //                   (side yaws from the panel widths: edges Style.panelGapDegrees apart, besideYaw;
 //                   the console pitch never goes below Style.consoleLowestPitch)
 //   How to use      beside the molecule on the left, 60 cm, above the menu bar; open at start
-//   Tutorial        same spot, on demand (menu bar, Help, desktop View ▸ Start VR Tutorial)
+//   Tutorial        same spot, on demand (menu bar resumes; Help and desktop View ▸ Start VR Tutorial restart)
 //   Open structure  same spot; a child of Structure, so it moves along with it
 //                   (help, tutorial and file browser share the spot: one closes the others)
 //   Surroundings    world-fixed at the floor, does not follow "Recenter" (a room stays a room)
@@ -104,7 +104,8 @@ Node {
     property bool viewVisible: true
     /// Help is open when a session starts: most users put on a headset for the first time.
     property bool helpVisible: true
-    /// Guided tour (VrPanelTutorial.qml; Claude Generated 2026); startTutorial() opens it at step 1.
+    /// Guided tour (VrPanelTutorial.qml; Claude Generated 2026); startTutorial() opens it at step 1,
+    /// resumeTutorial() at the step it was left at.
     property bool tutorialVisible: false
     /// Surroundings (Claude Generated 2026): a 3D scene file (glTF/GLB/OBJ...) placed around the
     /// user, empty = none; its units in cm (100 = metres, the glTF convention; 1 = centimetres); and
@@ -125,9 +126,16 @@ Node {
 
     signal recenterRequested()
 
-    /// Open the tutorial at its first step (menu bar, Help panel, desktop menu via the session).
+    /// Open the tutorial at its first step (Help panel's Start, desktop menu via the session).
     function startTutorial() {
         tutorialPanel.restart()
+        tutorialVisible = true
+    }
+    /// Reopen the tutorial where it was left (menu bar; Claude Generated 2026): its Help button closes it,
+    /// so restarting here would lose the step. A finished tour starts over.
+    function resumeTutorial() {
+        if (tutorialPanel.finished)
+            tutorialPanel.restart()
         tutorialVisible = true
     }
     /// A gesture was done (rotate, carry, zoom, select, walk, turn, panelsShown, panelMove): the

@@ -119,6 +119,8 @@ VrPanel {
     property int step: 0
     /// The current step's action was done: tick shown, next step pending.
     property bool stepDone: false
+    /// The last step was confirmed; reopening from the menu bar then starts over (VrScene.resumeTutorial).
+    property bool finished: false
     readonly property var current: steps[Math.min(step, steps.length - 1)]
     readonly property bool lastStep: step >= steps.length - 1
     //% "Next"
@@ -131,13 +133,16 @@ VrPanel {
     function restart() {
         advanceTimer.stop()
         stepDone = false
+        finished = false
         step = 0
     }
     function next() {
         advanceTimer.stop()
         stepDone = false
-        if (lastStep)
+        if (lastStep) {
+            finished = true
             closeRequested()
+        }
         else
             step++
     }

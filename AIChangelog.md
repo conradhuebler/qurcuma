@@ -5,6 +5,7 @@ Newest first; one line per fact. Entries from August 2026 and earlier: [docs/cha
 ## Dezember 2026 - Nacharbeiten zu PR #5 (VR)
 
 - **VR-Übersetzungen im Build**: `.qm` per `qt_add_lrelease` mit `-idbased` (Qt 6.8 braucht es für `qsTrId`); `update_vr_translations` scannt nur die VR-QML (vorher zog `update_translations` 2060 Desktop-Texte in die `.ts`); ohne Linguist-Werkzeuge bleibt VR mit Hinweis aus, statt dass Configure scheitert. Geprüft mit Qt 6.12: Configure mit und ohne LinguistTools, `.qm` per `lconvert` (135 IDs je Sprache), `.ts` nach dem Update unverändert. Nicht geprüft: Qt 6.8, Build von qurcuma, Headset.
+- **VR-Tutorial behält den Schritt**: „Tutorial“ in der Menüleiste öffnet es wieder beim aktuellen Schritt (`VrScene.resumeTutorial`), vorher begann es nach einem Abstecher in die Hilfe bei Schritt 1; nur „Start“ in der Hilfe, der Desktop und ein beendeter Durchgang fangen von vorn an. Geprüft: qmllint (keine neuen Warnungen). Nicht geprüft: Ablauf im Headset und in `spikes/vr_preview`.
 
 ## Dezember 2026 - VR-Sprachen
 
