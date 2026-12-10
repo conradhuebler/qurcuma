@@ -567,6 +567,13 @@ qurcuma_match_curcuma_simd(qurcuma)
 
 # Claude Generated - OpenMP needed by curcuma_core
 find_package(OpenMP)
+# Claude Generated 2026 - with USE_MKL curcuma links libmkl_gnu_thread, which needs libgomp's GOMP_*
+# symbols but does not list libgomp as a dependency. curcuma adds OpenMP only as compiler flags to its
+# own targets, so a qurcuma test that links curcuma_core without OpenMP failed to link
+# (test_measurements, CI Dec 10, 2026). Hand OpenMP on with curcuma_core.
+if(USE_MKL AND TARGET OpenMP::OpenMP_CXX)
+    target_link_libraries(curcuma_core OpenMP::OpenMP_CXX)
+endif()
 target_link_libraries(qurcuma PRIVATE
 qurcuma_core  # Claude Generated 2026 - tool registry + log hub
 $<$<BOOL:${USE_LLM}>:qurcuma_llm>  # Claude Generated 2026 - endpoint client

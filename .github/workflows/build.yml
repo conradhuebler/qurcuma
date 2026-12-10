@@ -262,7 +262,7 @@ jobs:
             env $([ $isa = default ] || echo MKL_ENABLE_INSTRUCTIONS=$isa) \
               LD_DEBUG=files LD_DEBUG_OUTPUT="$RUNNER_TEMP/ld" "$R/bin/test_curcumajob" > smoke.log 2>&1 \
               || { tail -n 40 smoke.log; exit 1; }
-            echo "---- $isa: $(grep -m1 '^BLAS:' smoke.log); $(tail -n1 smoke.log)"
+            echo "---- $isa: $(tail -n1 smoke.log)"; grep '^BLAS' smoke.log
             grep -ho 'file=[^ ]*\(libmkl_[a-z0-9_]*\|libgomp\)[^ ]*' ld.* | sort -u | sed 's|file=.*/||' | tr '\n' ' '; echo
           done
           sudo mv /opt/intel.hidden /opt/intel
@@ -283,7 +283,7 @@ jobs:
           cd "$RUNNER_TEMP"
           # Only the system directories on PATH: every other DLL has to come from the package.
           PATH="/c/Windows/system32:/c/Windows" OPENBLAS_VERBOSE=2 "$exe" > smoke.log 2>&1 || { tail -n 40 smoke.log; exit 1; }
-          grep -m1 "^BLAS:" smoke.log; grep -m1 -i "core:" smoke.log || true; tail -n1 smoke.log
+          grep "^BLAS" smoke.log; grep -m1 -i "core:" smoke.log || true; tail -n1 smoke.log
 
       - name: Smoke test (macOS)
         if: runner.os == 'macOS'
@@ -292,7 +292,7 @@ jobs:
           set -euo pipefail
           sysctl -n machdep.cpu.brand_string
           rm -rf smoke && mkdir smoke && ditto -x -k "${{ matrix.artifact_name }}" smoke
-          app="$(find smoke -maxdepth 3 -name qurcuma.app | head -n1)"
+          app="$PWD/$(find smoke -maxdepth 3 -name qurcuma.app | head -n1)"
           echo "---- qurcuma in the bundle links:"
           otool -L "$app/Contents/MacOS/qurcuma" | grep -i -E "blas|lapack|omp|gfortran|homebrew|/usr/local" || true
           ls "$app/Contents/Frameworks" | grep -i -E "blas|omp|gfortran|quadmath|gcc" || true
@@ -313,7 +313,7 @@ jobs:
           codesign --force -s - "$t"
           cd "$RUNNER_TEMP"
           OPENBLAS_VERBOSE=2 DYLD_PRINT_LIBRARIES=1 "$t" > smoke.log 2> dyld.log || { tail -n 40 smoke.log; tail -n 20 dyld.log; exit 1; }
-          grep -m1 "^BLAS:" smoke.log; grep -m1 -i "core:" smoke.log dyld.log || true; tail -n1 smoke.log
+          grep "^BLAS" smoke.log; grep -m1 -i "core:" smoke.log dyld.log || true; tail -n1 smoke.log
           echo "---- BLAS-related libraries loaded:"; grep -i -E "openblas|libomp|gfortran|quadmath" dyld.log | sort -u
 
       - name: Upload artifact
