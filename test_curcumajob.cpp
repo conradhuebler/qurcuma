@@ -6,6 +6,7 @@
 // per-run state does not leak, the result comes back without a file, and nothing
 // is left behind in the working directory.
 
+#include "blasthreads.h"
 #include "core/loghub.h"
 #include "llm/curcumajob.h"
 #include "wavefunction/wavefunction.h"
@@ -67,6 +68,8 @@ static CurcumaJobResult runJob(CurcumaJob& job, const CurcumaJobRequest& request
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
+    // Claude Generated 2026 - the CI smoke test reads this line: which BLAS/LAPACK the process resolved.
+    std::printf("BLAS: %s\n", qurcuma::blasDescription().c_str());
 
     const QString workDir = QDir::currentPath();
     const QStringList before = QDir(workDir).entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
@@ -385,6 +388,8 @@ int main(int argc, char** argv)
                 .arg(added.isEmpty() ? QString() : QStringLiteral(" [%1]").arg(added.join(", "))));
     }
 
+    // The jobs ran with "threads" 1 (setComputeThreads): MKL and a pthread OpenBLAS have to report 1 here.
+    std::printf("BLAS after the jobs: %s\n", qurcuma::blasDescription().c_str());
     std::printf("%s (%d failed)\n", g_failed ? "FAIL" : "PASS", g_failed);
     return g_failed ? 1 : 0;
 }

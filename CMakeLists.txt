@@ -205,6 +205,7 @@ set(SOURCES
     src/llm/atomselection.cpp  # Claude Generated 2026 - shared selection grammar
     src/llm/tools_view.cpp  # Claude Generated 2026 - read-only tools over the viewer
     src/llm/curcumajob.cpp  # Claude Generated 2026 - in-process curcuma calculation
+    src/blasthreads.cpp  # Claude Generated 2026 - OpenMP/MKL/OpenBLAS thread counts
     src/llm/tools_compute.cpp  # Claude Generated 2026
     src/llm/tools_edit.cpp  # Claude Generated 2026 - structure editing
     src/llm/tools_files.cpp  # Claude Generated 2026 - merge from / save to disk
@@ -863,7 +864,7 @@ set_tests_properties(curcumalogsink PROPERTIES LABELS qurcuma)
 # Runs a real single point and a real RMSD, so the four properties the in-process
 # path had to acquire are checked together: captured output, per-run state, a
 # result without a file, and nothing left in the working directory.
-add_executable(test_curcumajob test_curcumajob.cpp src/llm/curcumajob.cpp
+add_executable(test_curcumajob test_curcumajob.cpp src/llm/curcumajob.cpp src/blasthreads.cpp
     src/wavefunction/wavefunction.cpp src/elementdata.cpp)  # Claude Generated 2026 - wavefunction job reads the state file
 target_link_libraries(test_curcumajob PRIVATE
 qurcuma_core
@@ -1039,7 +1040,7 @@ target_include_directories(test_buildtools PRIVATE
 
 # NCI GFN-FF Integration Test - Claude Generated 2026
 # Links curcuma so the analysis worker's real curcuma path is exercised.
-add_executable(test_nci_gfnff tests/test_nci_gfnff.cpp src/ncianalysisworker.cpp src/ncianalysis.cpp
+add_executable(test_nci_gfnff tests/test_nci_gfnff.cpp src/ncianalysisworker.cpp src/ncianalysis.cpp src/blasthreads.cpp
     src/forceinjector.cpp src/xyzparser.cpp src/elementdata.cpp)
 target_link_libraries(test_nci_gfnff PRIVATE
 Qt6::Core
@@ -1098,6 +1099,26 @@ if(MSVC)
     include(InstallRequiredSystemLibraries)
 endif()
 
+# Claude Generated 2026 - the Windows CI build links OpenBLAS (-DBLA_VENDOR=OpenBLAS, release zip on
+# CMAKE_PREFIX_PATH, see docs/architecture/blas.md). Its DLL is neither Qt nor a system library, so windeployqt and
+# InstallRequiredSystemLibraries skip it, and without it qurcuma.exe does not start.
+if(WIN32 AND BLA_VENDOR STREQUAL "OpenBLAS")
+    find_file(QURCUMA_OPENBLAS_DLL NAMES libopenblas.dll openblas.dll PATH_SUFFIXES bin)
+    if(NOT QURCUMA_OPENBLAS_DLL)
+        message(FATAL_ERROR "BLA_VENDOR=OpenBLAS, but no libopenblas.dll under CMAKE_PREFIX_PATH/bin: the package would not start")
+    endif()
+    message(STATUS "qurcuma: the package ships ${QURCUMA_OPENBLAS_DLL}")
+    install(FILES "${QURCUMA_OPENBLAS_DLL}" DESTINATION .)
+endif()
+
+# Claude Generated 2026 - licence texts of bundled runtime libraries (OpenBLAS: BSD-3-Clause, which asks
+# for the notice in binary distributions). The CI fills the directory; the AppImage carries its oneMKL
+# licence itself (build.yml).
+set(QURCUMA_PACKAGE_LICENSES_DIR "" CACHE PATH "Directory of third-party licence files to put into the package")
+if(QURCUMA_PACKAGE_LICENSES_DIR)
+    install(DIRECTORY "${QURCUMA_PACKAGE_LICENSES_DIR}/" DESTINATION licenses)
+endif()
+
 if(WIN32)
     get_target_property(QT_QMAKE_EXECUTABLE Qt6::qmake IMPORTED_LOCATION)
     get_filename_component(QT_BIN_DIR "${QT_QMAKE_EXECUTABLE}" DIRECTORY)
@@ -1145,6 +1166,7 @@ if(TARGET Qt6::WebSockets)
         src/remote/serversession.cpp
         src/simulationbackend.cpp
         src/simulationworker.cpp
+        src/blasthreads.cpp
         src/forceinjector.cpp
         src/lesson.cpp)
     target_link_libraries(qurcuma_remote PUBLIC Qt6::Core Qt6::Gui Qt6::WebSockets curcuma_core curcuma_cap

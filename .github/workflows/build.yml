@@ -76,14 +76,75 @@ jobs:
       # Claude Generated 2026 - Apple Clang ships no OpenMP runtime/headers at all
       # (`omp.h` not found building gfnff_method.cpp); Homebrew's libomp is keg-only
       # (not on default include/lib paths), so point CMake's find_package(OpenMP) at it.
-      - name: Install OpenMP (macOS)
+      # Claude Generated 2026 - BLAS/LAPACK per platform (docs/architecture/blas.md): OpenBLAS from Homebrew here
+      # (keg-only, so its prefix goes to CMAKE_PREFIX_PATH below), oneMKL on Linux, the OpenBLAS
+      # release zip on Windows. Licence texts of what the package ships are collected in
+      # third_party_licenses/ (QURCUMA_PACKAGE_LICENSES_DIR).
+      - name: Install OpenMP and OpenBLAS (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install libomp
+          set -eu
+          brew install libomp openblas
           echo "OPENMP_ROOT=$(brew --prefix libomp)" >> "$GITHUB_ENV"
+          echo "OPENBLAS_DIR=$(brew --prefix openblas)" >> "$GITHUB_ENV"
+          v=$(brew list --versions openblas | awk '{print $2}' | sed 's/_.*//')
+          mkdir -p third_party_licenses
+          curl -sSfL -o third_party_licenses/OpenBLAS-LICENSE.txt "https://raw.githubusercontent.com/OpenMathLib/OpenBLAS/v${v}/LICENSE"
+          echo "Homebrew OpenBLAS ${v}:"; otool -L "$(brew --prefix openblas)/lib/libopenblas.dylib"
 
+      # Only the core package (BLAS/LAPACK, about 250 MB download); intel-oneapi-mkl-devel would add
+      # the SYCL libraries. LD_LIBRARY_PATH: curcuma links MKL with -L/-l, so nothing else tells the
+      # loader (ldd, linuxdeploy, test binaries) where the libraries are.
+      - name: Install oneMKL (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          wget -qO- https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB \
+            | gpg --dearmor | sudo tee /usr/share/keyrings/oneapi-archive-keyring.gpg > /dev/null
+          echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" \
+            | sudo tee /etc/apt/sources.list.d/oneAPI.list
+          sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/oneAPI.list \
+            -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
+          sudo apt-get install -y --no-install-recommends intel-oneapi-mkl-core-devel-2026.2
+          MKLROOT=$(ls -d /opt/intel/oneapi/mkl/2026.2 2>/dev/null || ls -d /opt/intel/oneapi/mkl/20* | sort -V | tail -n1)
+          ls "$MKLROOT"/lib/libmkl_core.so*
+          echo "MKLROOT=$MKLROOT" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$MKLROOT/lib" >> "$GITHUB_ENV"
+
+      # Release zip pinned by version and checksum. libopenblas.dll (BLAS + LAPACK, DYNAMIC_ARCH,
+      # pthreads) imports only KERNEL32 and msvcrt; CMakeLists.txt installs it next to qurcuma.exe.
+      - name: Install OpenBLAS (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=0.3.34
+          t=$(cygpath -u "$RUNNER_TEMP")
+          curl -sSfL -o "$t/openblas.zip" "https://github.com/OpenMathLib/OpenBLAS/releases/download/v${v}/OpenBLAS-${v}-x64.zip"
+          echo "e9cb6134541f36c27346d5fc5995652f060fba227cebbbabcbda5a5a44d7c76b  $t/openblas.zip" | sha256sum -c -
+          mkdir -p "$t/openblas" && 7z x -y -o"$(cygpath -w "$t/openblas")" "$(cygpath -w "$t/openblas.zip")" > /dev/null
+          ls "$t/openblas/bin" "$t/openblas/lib"
+          mkdir -p third_party_licenses
+          curl -sSfL -o third_party_licenses/OpenBLAS-LICENSE.txt "https://raw.githubusercontent.com/OpenMathLib/OpenBLAS/v${v}/LICENSE"
+          echo "OPENBLAS_DIR=$(cygpath -m "$t/openblas")" >> "$GITHUB_ENV"
+
+      # USE_MKL links curcuma_core against the threaded MKL (mkl_gnu_thread); USE_BLAS turns on
+      # curcuma's LAPACK paths (dsyevd in the native xTB SCF, EIGEN_USE_BLAS) with whatever
+      # find_package(BLAS) finds, here forced to OpenBLAS.
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ runner.os == 'macOS' && '-DOpenMP_ROOT=$OPENMP_ROOT' || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Linux)   blas=(-DUSE_MKL=ON) ;;
+            macOS)   blas=(-DOpenMP_ROOT="$OPENMP_ROOT" -DUSE_BLAS=ON -DBLA_VENDOR=OpenBLAS -DCMAKE_PREFIX_PATH="$OPENBLAS_DIR"
+                           -DQURCUMA_PACKAGE_LICENSES_DIR="$GITHUB_WORKSPACE/third_party_licenses") ;;
+            Windows) blas=(-DUSE_BLAS=ON -DBLA_VENDOR=OpenBLAS -DCMAKE_PREFIX_PATH="$OPENBLAS_DIR"
+                           -DQURCUMA_PACKAGE_LICENSES_DIR="$(cygpath -m "$GITHUB_WORKSPACE/third_party_licenses")") ;;
+          esac
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "${blas[@]}" 2>&1 | tee configure.log
+          echo "---- BLAS/LAPACK lines of the configure log:"
+          grep -E "BLAS|LAPACK|MKL|openblas" configure.log || true
 
       - name: Build
         # Claude Generated 2026 - explicit job count: unbounded --parallel on the
@@ -142,10 +203,23 @@ jobs:
           # AppImage entpackt ausführen (robuster in CI)
           export ARCH=x86_64
           export QML_SOURCES_PATHS="${GITHUB_WORKSPACE}"
-          ./tools/linuxdeploy --appdir AppDir --desktop-file AppDir/usr/share/applications/qurcuma.desktop --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/qurcuma.png --plugin qt --output appimage
-
-          OUT="$(ls -1 ./*.AppImage | head -n1)"
-          mv "${OUT}" "${{ matrix.artifact_name }}"
+          # Claude Generated 2026 - oneMKL is kept out of linuxdeploy, which would rewrite the RUNPATH of
+          # every library it deploys: the Intel Simplified Software License allows redistribution only
+          # without modification. The MKL files are copied unchanged next to the other libraries instead.
+          # They need no RUNPATH: qurcuma itself (RUNPATH $ORIGIN/../lib) has the three linked MKL
+          # libraries as direct dependencies, and libmkl_core dlopens its CPU-specific kernels (def, mc3,
+          # avx2, avx512, avx10 and the vml_* set) by absolute path from its own directory.
+          ./tools/linuxdeploy --appdir AppDir --desktop-file AppDir/usr/share/applications/qurcuma.desktop --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/qurcuma.png --plugin qt --exclude-library 'libmkl_*'
+          for f in "$MKLROOT"/lib/libmkl_{core,intel_lp64,gnu_thread,def,mc3,avx,avx2,avx512,avx10}.so.[0-9]* "$MKLROOT"/lib/libmkl_vml_*.so.[0-9]*; do
+            if [ -e "$f" ]; then cp -L "$f" AppDir/usr/lib/; fi
+          done
+          lic="$(find "$MKLROOT"/ -path '*licensing*' -name license.txt | head -n1)"
+          [ -n "$lic" ] || { echo "oneMKL license.txt not found: it has to ship with the library"; exit 1; }
+          mkdir -p AppDir/usr/share/licenses/oneMKL
+          cp "$lic" "$(dirname "$lic")"/third-party-programs.txt AppDir/usr/share/licenses/oneMKL/
+          du -ch AppDir/usr/lib/libmkl_* | tail -n1
+          ./tools/appimagetool --appimage-extract-and-run AppDir "${{ matrix.artifact_name }}"
+          ls -l "${{ matrix.artifact_name }}"
 
       # ---------- Windows/macOS: ZIP via CPack ----------
       - name: Package with CPack
@@ -163,6 +237,84 @@ jobs:
             exit 1
           fi
           mv "$pkg" "${{ matrix.artifact_name }}"
+
+      # Claude Generated 2026 - the packages are started for real (nothing ran them before): the
+      # in-process job test (GFN2, GFN1 and RHF water, about 0.3 s; dsyevd and the BLAS-3 calls of the
+      # SCF) runs against the libraries INSIDE the package, so a library missing from the package fails
+      # the job. Its first line names the BLAS the process resolved.
+      - name: Smoke test (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -m1 "model name" /proc/cpuinfo
+          rm -rf squashfs-root && ./${{ matrix.artifact_name }} --appimage-extract > /dev/null
+          R="$PWD/squashfs-root/usr"
+          sudo mv /opt/intel /opt/intel.hidden   # only the AppImage's own oneMKL may be found
+          unset LD_LIBRARY_PATH MKLROOT
+          echo "---- qurcuma in the AppImage resolves:"
+          ldd "$R/bin/qurcuma" | grep -E "mkl|blas|lapack|gomp|not found" || true
+          if ldd "$R/bin/qurcuma" | grep "not found"; then echo "a library is missing from the AppImage"; exit 1; fi
+          cp build/test_curcumajob "$R/bin/" && patchelf --set-rpath '$ORIGIN/../lib' "$R/bin/test_curcumajob"
+          cd "$RUNNER_TEMP"
+          for isa in default AVX2 SSE4_2; do
+            rm -f ld.*
+            env $([ $isa = default ] || echo MKL_ENABLE_INSTRUCTIONS=$isa) \
+              LD_DEBUG=files LD_DEBUG_OUTPUT="$RUNNER_TEMP/ld" "$R/bin/test_curcumajob" > smoke.log 2>&1 \
+              || { tail -n 40 smoke.log; exit 1; }
+            echo "---- $isa: $(grep -m1 '^BLAS:' smoke.log); $(tail -n1 smoke.log)"
+            grep -ho 'file=[^ ]*\(libmkl_[a-z0-9_]*\|libgomp\)[^ ]*' ld.* | sort -u | sed 's|file=.*/||' | tr '\n' ' '; echo
+          done
+          sudo mv /opt/intel.hidden /opt/intel
+
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf smoke && mkdir smoke && 7z x -y -osmoke "${{ matrix.artifact_name }}" > /dev/null
+          root="$(dirname "$(find smoke -name qurcuma.exe | head -n1)")"
+          echo "---- package root:"; ls "$root" | grep -i -E "openblas|vcomp|msvcp|Qt6Core|^qurcuma" || true
+          ls -d "$root/licenses"/* || true
+          command -v objdump > /dev/null || export PATH="$PATH:/c/mingw64/bin"
+          if command -v objdump > /dev/null; then echo "---- qurcuma.exe imports:"; objdump -p "$root/qurcuma.exe" | grep "DLL Name"; fi
+          cp build/Release/test_curcumajob.exe "$root/"
+          exe="$PWD/$root/test_curcumajob.exe"
+          cd "$RUNNER_TEMP"
+          # Only the system directories on PATH: every other DLL has to come from the package.
+          PATH="/c/Windows/system32:/c/Windows" OPENBLAS_VERBOSE=2 "$exe" > smoke.log 2>&1 || { tail -n 40 smoke.log; exit 1; }
+          grep -m1 "^BLAS:" smoke.log; grep -m1 -i "core:" smoke.log || true; tail -n1 smoke.log
+
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sysctl -n machdep.cpu.brand_string
+          rm -rf smoke && mkdir smoke && ditto -x -k "${{ matrix.artifact_name }}" smoke
+          app="$(find smoke -maxdepth 3 -name qurcuma.app | head -n1)"
+          echo "---- qurcuma in the bundle links:"
+          otool -L "$app/Contents/MacOS/qurcuma" | grep -i -E "blas|lapack|omp|gfortran|homebrew|/usr/local" || true
+          ls "$app/Contents/Frameworks" | grep -i -E "blas|omp|gfortran|quadmath|gcc" || true
+          bad=""
+          for f in "$app/Contents/MacOS/qurcuma" "$app"/Contents/Frameworks/*.dylib; do
+            for lib in $(otool -L "$f" | awk 'NR>1{print $1}' | grep -E '^/(opt/homebrew|usr/local)' || true); do bad="$bad $(basename "$f")->$lib"; done
+          done
+          if [ -n "$bad" ]; then echo "libraries outside the bundle:$bad"; exit 1; fi
+          # The test binary is moved into the bundle and pointed at the bundled copies (re-signed ad hoc,
+          # arm64 refuses a modified binary otherwise).
+          t="$app/Contents/MacOS/test_curcumajob"
+          cp build/test_curcumajob "$t"
+          for lib in $(otool -L "$t" | awk 'NR>1{print $1}' | grep -E '^/(opt/homebrew|usr/local)' || true); do
+            if [ -e "$app/Contents/Frameworks/$(basename "$lib")" ]; then
+              install_name_tool -change "$lib" "@executable_path/../Frameworks/$(basename "$lib")" "$t"
+            fi
+          done
+          codesign --force -s - "$t"
+          cd "$RUNNER_TEMP"
+          OPENBLAS_VERBOSE=2 DYLD_PRINT_LIBRARIES=1 "$t" > smoke.log 2> dyld.log || { tail -n 40 smoke.log; tail -n 20 dyld.log; exit 1; }
+          grep -m1 "^BLAS:" smoke.log; grep -m1 -i "core:" smoke.log dyld.log || true; tail -n1 smoke.log
+          echo "---- BLAS-related libraries loaded:"; grep -i -E "openblas|libomp|gfortran|quadmath" dyld.log | sort -u
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
