@@ -94,6 +94,8 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
+BLAS/LAPACK: curcuma's eigensolvers and the SCF use the BLAS/LAPACK CMake finds; pass `-DUSE_BLAS=ON` (or `-DUSE_MKL=ON` with `MKLROOT` set to oneMKL) to switch on the LAPACK code paths, without them Eigen's own, slower code runs. The CI packages link oneMKL (Linux AppImage), the OpenBLAS release zip (Windows) and Homebrew's OpenBLAS (macOS) and carry these libraries with their licence texts: [docs/architecture/blas.md](docs/architecture/blas.md).
+
 Debian/Ubuntu packages for the optional parts: `qt6-websockets-dev` (remote computing), `libssh-dev` (SFTP). Options are passed as `-DUSE_REMOTE=OFF`, `-DUSE_SFTP=OFF`, `-DUSE_LLM=OFF`. Changing one in an existing build directory needs the option on the command line once, because the cached value wins over a new default.
 
 ## Agentic Coding Disclaimer

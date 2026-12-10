@@ -2,6 +2,12 @@
 
 Newest first; one line per fact. Entries from August 2026 and earlier: [docs/changelog/AIChangelog_2026-08-and-earlier.md](docs/changelog/AIChangelog_2026-08-and-earlier.md).
 
+## Dezember 2026 - BLAS/LAPACK in den CI-Paketen
+
+- **oneMKL im Linux-AppImage, OpenBLAS unter Windows und macOS** (🤖, Entscheidung des Maintainers): vorher Referenz-BLAS ohne LAPACK (Linux), Accelerate (macOS), nichts (Windows), und der `dsyevd`-Pfad der nativen xTB-SCF war überall abgeschaltet. MKL wird unverändert mitgeliefert (Lizenz), samt der per dlopen geladenen CPU-Kerne; OpenBLAS-DLL und Lizenztexte im Paket. [docs/architecture/blas.md](docs/architecture/blas.md)
+- **Jedes CI-Paket wird gestartet**: `test_curcumajob` (GFN2/GFN1/RHF Wasser) läuft gegen die Bibliotheken im Paket und nennt die gefundene BLAS; ein fehlendes .so/.dll/.dylib bricht den Job ab.
+- **`blasthreads`**: OpenBLAS mit pthreads bekommt `openblas_set_num_threads` (nur dann, eine OpenMP-OpenBLAS folgt OpenMP), Windows-Lookup über GetProcAddress, `blasDescription()`.
+
 ## Dezember 2026 - Atome und Bindungslängen festhalten (MD und Optimierung)
 
 - **Festhalten per Klick, auch während der Rechnung** (🤖, ⚙️, nicht vom Operator geprüft): Strg+Alt+Klick auf ein Atom bzw. eine Bindung schaltet "gehalten" um, in jedem Modus, auch in laufender MD/Optimierung (kein Zieh-Griff) und pausiert; reines Alt+Klick schluckt KWin bei `CommandAllKey=Alt` (Fenster verschieben, mit libei-Eingabe in headless KWin 6.8.2 gemessen), Strg+Alt kommt an. Bindungen per Bildschirmabstand zur projizierten Strecke (`holdpick.h`, Test `holdpick`), Atome dabei mit dem gezeichneten Radius; mit Alt zeigt die Statuszeile Ziel, Länge und ob gehalten oder gelöst wird.
