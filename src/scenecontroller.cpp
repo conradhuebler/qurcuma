@@ -1,6 +1,7 @@
 // Copyright (C) 2015 - 2026 Conrad Hübler <Conrad.Huebler@gmx.net>
 // SceneController — Qt Quick 3D view-model. Claude Generated.
 #include "scenecontroller.h"
+#include "holdpick.h"  // Claude Generated (Dec 2026) - bond hit testing
 
 #include "atominstancing.h"
 #include "bondinstancing.h"
@@ -118,6 +119,8 @@ SceneController::SceneController(QObject* parent)
     m_atomInstancing->setParent(this);
     m_selectionHaloInstancing = new AtomInstancing(nullptr);
     m_selectionHaloInstancing->setParent(this);
+    m_heldHaloInstancing = new AtomInstancing(nullptr);   // Claude Generated (Dec 2026)
+    m_heldHaloInstancing->setParent(this);
     m_bondInstancing = new BondInstancing(nullptr);
     m_bondInstancing->setParent(this);
     m_arrowShaft = new BondInstancing(nullptr);
@@ -858,6 +861,27 @@ void SceneController::rebuildWallVectorField()
 
 QQuick3DInstancing* SceneController::atomInstancing() const { return m_atomInstancing; }
 QQuick3DInstancing* SceneController::selectionHaloInstancing() const { return m_selectionHaloInstancing; }
+QQuick3DInstancing* SceneController::heldHaloInstancing() const { return m_heldHaloInstancing; }
+
+// Claude Generated (Dec 2026) - held atoms get a shell (rebuildAtoms), held bonds a colour and
+// thickness (rebuildGeometry); both tables are mirrored to the headset like every other one.
+void SceneController::setHeld(const QVector<int>& atoms, const QVector<QPair<int, int>>& bonds)
+{
+    QSet<int> a(atoms.begin(), atoms.end());
+    QSet<QPair<int, int>> b;
+    for (const auto& p : bonds)
+        b.insert({ std::min(p.first, p.second), std::max(p.first, p.second) });
+    if (a == m_heldAtoms && b == m_heldBonds)
+        return;
+    const bool bondsChanged = b != m_heldBonds;
+    m_heldAtoms = a;
+    m_heldBonds = b;
+    if (bondsChanged)
+        rebuildGeometry();
+    else
+        rebuildAtoms();
+    emit heldChanged();
+}
 QQuick3DInstancing* SceneController::bondInstancing() const { return m_bondInstancing; }
 QQuick3DInstancing* SceneController::arrowShaftInstancing() const { return m_arrowShaft; }
 QQuick3DInstancing* SceneController::arrowTipInstancing() const { return m_arrowTip; }
@@ -1444,6 +1468,22 @@ void SceneController::rebuildAtoms()
         halos.append(halo);
     }
     m_selectionHaloInstancing->setItems(halos);
+
+    // Claude Generated (Dec 2026) - held atoms: a translucent blue shell, 30 % (at least 0.15 A) larger
+    // than the drawn atom, so the element colour stays readable underneath.
+    QVector<AtomInstancing::Item> held;
+    if (!m_heldAtoms.isEmpty()) {
+        for (const AtomInstancing::Item& it : std::as_const(items)) {
+            if (!m_heldAtoms.contains(it.atomIndex))
+                continue;
+            AtomInstancing::Item shell = it;
+            const float base = it.scale > 0.0f ? it.scale : 0.12f;   // a shell also in wireframe/stick modes
+            shell.scale = std::max(base * 1.3f, base + 0.15f);
+            shell.color = QColor(70, 150, 255, 110);
+            held.append(shell);
+        }
+    }
+    m_heldHaloInstancing->setItems(held);
 }
 
 // Claude Generated 2026 - Hydrogen display rule (see scenecontroller.h). Polar mode
@@ -1622,11 +1662,17 @@ void SceneController::rebuildGeometry()
 
             QColor cA = schemeColorFor(b.a);
             QColor cB = schemeColorFor(b.b);
+            QVector3D segScale = scale;
+            // Claude Generated (Dec 2026) - a held bond length: gold and 1.6x thicker
+            if (!m_heldBonds.isEmpty() && m_heldBonds.contains({ std::min(b.a, b.b), std::max(b.a, b.b) })) {
+                cA = cB = QColor(240, 180, 30);
+                segScale = QVector3D(sxz * 1.6f, scale.y(), sxz * 1.6f);
+            }
             cA.setAlphaF(m_transparency);
             cB.setAlphaF(m_transparency);
 
-            segs.append({ 0.5f * (posA + mid), scale, rot, cA });
-            segs.append({ 0.5f * (mid + posB), scale, rot, cB });
+            segs.append({ 0.5f * (posA + mid), segScale, rot, cA });
+            segs.append({ 0.5f * (mid + posB), segScale, rot, cB });
         }
     }
     m_bondInstancing->setSegments(segs);
@@ -1697,6 +1743,10 @@ void SceneController::cloneStateFrom(const SceneController* src)
     m_atoms = src->m_atoms;
     m_bonds = src->m_bonds;
     m_overlays = src->m_overlays;
+    // Claude Generated (Dec 2026) - held atoms and bond lengths are part of the picture (an export of a
+    // set-up shows what the run will hold), unlike the transient selection.
+    m_heldAtoms = src->m_heldAtoms;
+    m_heldBonds = src->m_heldBonds;
 
     // Appearance
     m_colorScheme = src->m_colorScheme;
@@ -2281,6 +2331,68 @@ int SceneController::pickAtom(float sx, float sy, float viewW, float viewH, int 
         }
     }
     return best;
+}
+
+// Claude Generated (Dec 2026) - like pickAtom(), but with the radius the atom is drawn with (never below the
+// bond radius, so stick mode still hits the atom ends). Used by the hold gesture, which must reach bonds.
+int SceneController::pickAtomDrawn(float sx, float sy, float viewW, float viewH) const
+{
+    if (m_atoms.isEmpty() || viewW <= 0 || viewH <= 0)
+        return -1;
+    const QVector3D camPos = cameraWorldPos();
+    const float halfH = std::tan(m_fov * float(M_PI) / 360.0f);
+    const float halfW = halfH * (viewW / viewH);
+    const QVector3D rayDir = QVector3D((2.0f * sx / viewW - 1.0f) * halfW, (1.0f - 2.0f * sy / viewH) * halfH, -1.0f).normalized();
+    int best = -1;
+    float bestT = 1e20f;
+    for (int i = 0; i < m_atoms.size(); ++i) {
+        if (isAtomHidden(i))
+            continue;
+        const float radius = std::max(atomDrawnRadius(i), effectiveBondRadius() * 1.2f);
+        if (radius <= 0.0f)
+            continue;
+        const QVector3D oc = camPos - modelToWorld(m_atoms[i].position);
+        const float b = 2.0f * QVector3D::dotProduct(oc, rayDir);
+        const float c = QVector3D::dotProduct(oc, oc) - radius * radius;
+        const float disc = b * b - 4.0f * c;
+        if (disc < 0.0f)
+            continue;
+        const float t = (-b - std::sqrt(disc)) * 0.5f;
+        if (t > 0.0f && t < bestT) {
+            bestT = t;
+            best = i;
+        }
+    }
+    return best;
+}
+
+QPair<int, int> SceneController::pickBond(float sx, float sy, float viewW, float viewH, float maxPx) const
+{
+    if (m_bonds.isEmpty() || viewW <= 0 || viewH <= 0)
+        return { -1, -1 };
+    const QVector3D camPos = cameraWorldPos();
+    QVector<holdpick::ScreenBond> screen;
+    screen.reserve(m_bonds.size());
+    for (const BondDatum& bd : m_bonds) {
+        if (bd.a < 0 || bd.b < 0 || bd.a >= m_atoms.size() || bd.b >= m_atoms.size() || isAtomHidden(bd.a)
+            || isAtomHidden(bd.b))
+            continue;
+        const QVector3D wa = modelToWorld(m_atoms[bd.a].position), wb = modelToWorld(m_atoms[bd.b].position);
+        float ax = 0, ay = 0, bx = 0, by = 0;
+        if (!projectToScreen(wa, camPos, m_fov, viewW, viewH, ax, ay) || !projectToScreen(wb, camPos, m_fov, viewW, viewH, bx, by))
+            continue;
+        holdpick::ScreenBond s;
+        s.a = QPointF(ax, ay);
+        s.b = QPointF(bx, by);
+        s.depth = 0.5 * double((camPos - wa).length() + (camPos - wb).length());
+        s.atom1 = bd.a;
+        s.atom2 = bd.b;
+        screen.append(s);
+    }
+    const int k = holdpick::pickBond(screen, QPointF(sx, sy), maxPx);
+    if (k < 0)
+        return { -1, -1 };
+    return { screen[k].atom1, screen[k].atom2 };
 }
 
 // Claude Generated 2026 - atoms whose projected centres fall inside a pixel rectangle

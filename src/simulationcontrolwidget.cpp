@@ -40,6 +40,7 @@
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
+#include "holdset.h"  // Claude Generated (Dec 2026)
 
 #include <cmath>
 
@@ -67,9 +68,45 @@ void SimulationControlWidget::setMolecule(
     const QVector<MolAtom>& atoms,
     const QVector<MolBond>& bonds)
 {
+    // Claude Generated (Dec 2026) - held atoms by number and held bonds belong to the structure they were
+    // set on: an edit that changes the atom count drops them (heavy/hydrogens are by element and stay).
+    const bool numbered = (m_freezeCombo && m_freezeCombo->currentData().toString() == QLatin1String("selection")
+                              && !m_freezeEdit->text().trimmed().isEmpty())
+        || !m_holdBonds.trimmed().isEmpty();
+    bool dropHold = false;
+    if (numbered && !atoms.isEmpty()) {
+        if (m_holdAtomCount >= 0) {
+            dropHold = atoms.size() != m_holdAtomCount;
+        } else {
+            SimulationConfig probe;
+            probe.freezeMode = m_freezeCombo->currentData().toString();
+            probe.freezeSelection = m_freezeEdit->text().trimmed();
+            probe.holdBonds = m_holdBonds;
+            dropHold = !SimulationWorker::holdRefusal(probe, atoms).isEmpty();
+        }
+    }
+    if (!atoms.isEmpty())
+        m_holdAtomCount = int(atoms.size());
     m_atoms = atoms;
     m_bonds = bonds;
     updateQmCostNote();   // Claude Generated 2026 - basis size follows the structure
+    if (dropHold) {
+        {
+            const QSignalBlocker blockCombo(m_freezeCombo), blockEdit(m_freezeEdit);
+            if (m_freezeCombo->currentData().toString() == QLatin1String("selection")) {
+                m_freezeCombo->setCurrentIndex(m_freezeCombo->findData(QStringLiteral("none")));
+                m_freezeEdit->clear();
+                m_freezeEdit->setEnabled(false);
+            }
+        }
+        m_holdBonds.clear();
+        refreshHoldBondRows();
+        emit holdDropped(tr("The structure now has %n atom(s); the held atoms and bond lengths, which "
+                            "were set by atom number, were released.", nullptr, int(atoms.size())));
+        emit configChanged(buildConfig());
+    } else {
+        refreshHoldBondRows();   // lengths and the held-atom count follow the structure
+    }
 }
 
 // Claude Generated 2026 (Calculation panel redesign) - MD: the thermometer and the run length
@@ -240,27 +277,6 @@ void SimulationControlWidget::createOptWidgets()
                                            "optimisation is converged."));
     form->addRow(tr("Energy tol [kJ/mol]:"), m_energyConvergenceSpin);
 
-    // Claude Generated 2026 - Atoms held in place. "Heavy atoms" relaxes only the
-    // hydrogens: the usual way to bring an X-ray structure to a method's minimum
-    // without moving what the diffraction determined (X-H bonds from X-ray are
-    // systematically short).
-    m_freezeCombo = new QComboBox(this);
-    m_freezeCombo->addItem(tr("None"), QStringLiteral("none"));
-    m_freezeCombo->addItem(tr("Heavy atoms (relax H only)"), QStringLiteral("heavy"));
-    m_freezeCombo->addItem(tr("Hydrogens"), QStringLiteral("hydrogens"));
-    m_freezeCombo->addItem(tr("Selection"), QStringLiteral("selection"));
-    m_freezeCombo->setToolTip(tr("Atoms that keep their position during the optimisation"));
-    form->addRow(tr("Hold atoms:"), m_freezeCombo);
-    m_freezeEdit = new QLineEdit(this);
-    m_freezeEdit->setPlaceholderText(tr("e.g. 1:20,F2 (one-based)"));
-    m_freezeEdit->setToolTip(tr("Atoms to hold, in curcuma's selection grammar: 1:20 is the first "
-                                "twenty atoms, F2 the second fragment"));
-    m_freezeEdit->setEnabled(false);
-    form->addRow(QString(), m_freezeEdit);
-    connect(m_freezeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
-        m_freezeEdit->setEnabled(m_freezeCombo->currentData().toString() == QLatin1String("selection"));
-    });
-
     // Claude Generated 2026 - Opt-in: keep the force-field parameters/topology
     // fixed while interactively dragging atoms during a geometry optimization.
     // When on (default), keep-alive restarts reuse the existing FF and only move
@@ -272,6 +288,158 @@ void SimulationControlWidget::createOptWidgets()
                                         "across keep-alive restarts instead of rebuilding them from the "
                                         "(grab-distorted) geometry. Recommended on."));
     form->addRow(QString(), m_optKeepParamsCheck);
+}
+
+// Claude Generated (Dec 2026) - held atoms and held bond lengths, shared by MD and Opt (What ▸
+// Advanced, below the task's own part). Atoms: none / heavy / hydrogens / a selection in curcuma's
+// one-based grammar, also set from the viewer (Simulation ▸ Hold Selected Atoms). Bonds: a list of
+// one-based pairs, set from the viewer (Hold Bond Length); MD keeps them exactly (RATTLE), the
+// optimisation with a stiff spring of the chosen force constant. docs/WP-hold-atoms-bonds.md.
+CollapsibleSection* SimulationControlWidget::createHoldSection()
+{
+    m_holdSection = new CollapsibleSection(tr("Hold atoms and bonds"), this);
+    auto* form = new QFormLayout;
+    m_holdForm = form;
+
+    // "Heavy atoms" relaxes only the hydrogens: the usual way to bring an X-ray structure to a
+    // method's minimum without moving what the diffraction determined.
+    m_freezeCombo = new QComboBox(this);
+    m_freezeCombo->addItem(tr("None"), QStringLiteral("none"));
+    m_freezeCombo->addItem(tr("Heavy atoms (move H only)"), QStringLiteral("heavy"));
+    m_freezeCombo->addItem(tr("Hydrogens"), QStringLiteral("hydrogens"));
+    m_freezeCombo->addItem(tr("Selection"), QStringLiteral("selection"));
+    m_freezeCombo->setToolTip(tr("Atoms that keep their position. MD: zero velocity, no thermostat, "
+                                 "3 degrees of freedom fewer each. Optimisation: their gradient is zeroed. "
+                                 "Select atoms in the viewer and use Simulation ▸ Hold Selected Atoms."));
+    form->addRow(tr("Atoms:"), m_freezeCombo);
+    m_freezeEdit = new QLineEdit(this);
+    m_freezeEdit->setPlaceholderText(tr("e.g. 1:20,F2 (one-based)"));
+    m_freezeEdit->setToolTip(tr("Atoms to hold, in curcuma's selection grammar: 1:20 is the first "
+                                "twenty atoms, F2 the second fragment"));
+    m_freezeEdit->setEnabled(false);
+    form->addRow(QString(), m_freezeEdit);
+    m_holdCountLabel = new QLabel(this);
+    m_holdCountLabel->setWordWrap(true);
+    m_holdCountLabel->setStyleSheet(QStringLiteral("color: gray; font-size: 11px;"));
+    form->addRow(QString(), m_holdCountLabel);
+    connect(m_freezeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
+        m_freezeEdit->setEnabled(m_freezeCombo->currentData().toString() == QLatin1String("selection"));
+        updateHoldInfo();
+    });
+    connect(m_freezeEdit, &QLineEdit::textChanged, this, [this] {
+        m_holdAtomCount = m_atoms.isEmpty() ? -1 : int(m_atoms.size());   // typed for the shown structure
+        updateHoldInfo();
+    });
+
+    // Held bond lengths: one row per pair with a remove button.
+    m_holdBondBox = new QWidget(this);
+    m_holdBondRows = new QVBoxLayout(m_holdBondBox);
+    m_holdBondRows->setContentsMargins(0, 0, 0, 0);
+    m_holdBondRows->setSpacing(2);
+    form->addRow(tr("Bond lengths:"), m_holdBondBox);
+    m_holdBondForceCombo = new QComboBox(this);
+    m_holdBondForceCombo->addItem(tr("Soft (1 Eh/Å²)"), 1.0);
+    m_holdBondForceCombo->addItem(tr("Stiff (10 Eh/Å²)"), 10.0);
+    m_holdBondForceCombo->addItem(tr("Very stiff (100 Eh/Å²)"), 100.0);
+    m_holdBondForceCombo->setCurrentIndex(1);
+    m_holdBondForceCombo->setToolTip(tr("Optimisation only: force constant k of the spring E = ½ k (r − r₀)² "
+                                        "that holds each bond near its start length r₀. A C-C bond itself is "
+                                        "about 0.7 Eh/Å²; stiffer springs hold closer but slow the optimiser. "
+                                        "ANCOpt follows at most Stiff (10 Eh/Å²)."));
+    form->addRow(tr("Spring:"), m_holdBondForceCombo);
+    m_holdNoteLabel = new QLabel(this);
+    m_holdNoteLabel->setWordWrap(true);
+    m_holdNoteLabel->setStyleSheet(QStringLiteral("color: gray; font-size: 11px;"));
+    form->addRow(m_holdNoteLabel);
+    connect(m_holdBondForceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+        [this](int) { emit configChanged(buildConfig()); });
+
+    m_holdSection->setContentLayout(form);
+    refreshHoldBondRows();
+    return m_holdSection;
+}
+
+// Claude Generated (Dec 2026) - one row per held bond: "C8–C11  1.524 Å" and a remove button.
+void SimulationControlWidget::refreshHoldBondRows()
+{
+    if (!m_holdBondRows)
+        return;
+    while (QLayoutItem* item = m_holdBondRows->takeAt(0)) {
+        if (QWidget* w = item->widget())
+            w->deleteLater();
+        delete item;
+    }
+    QString error;
+    const QVector<QPair<int, int>> pairs = holdset::heldBonds(m_holdBonds, m_atoms.size(), &error);
+    if (pairs.isEmpty()) {
+        auto* none = new QLabel(error.isEmpty()
+                ? tr("none — select two bonded atoms, then Simulation ▸ Hold Bond Length")
+                : error, m_holdBondBox);
+        none->setWordWrap(true);
+        none->setStyleSheet(error.isEmpty() ? QStringLiteral("color: gray; font-size: 11px;")
+                                            : QStringLiteral("color: #c0392b; font-size: 11px;"));
+        m_holdBondRows->addWidget(none);
+    }
+    for (const auto& p : pairs) {
+        const int a = std::min(p.first, p.second), b = std::max(p.first, p.second);
+        auto* row = new QWidget(m_holdBondBox);
+        auto* h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        const double d = (m_atoms[a].position - m_atoms[b].position).length();
+        auto* label = new QLabel(QStringLiteral("%1%2–%3%4  %5 Å")
+                .arg(m_atoms[a].element).arg(a + 1).arg(m_atoms[b].element).arg(b + 1)
+                .arg(d, 0, 'f', 3), row);
+        label->setToolTip(tr("Length of the shown structure; the run holds the length at its start."));
+        auto* remove = new QToolButton(row);
+        remove->setText(QStringLiteral("✕"));
+        remove->setAutoRaise(true);
+        remove->setToolTip(tr("Release this bond length"));
+        connect(remove, &QToolButton::clicked, this, [this, a, b] { releaseHeldBond(a, b); });
+        h->addWidget(label, 1);
+        h->addWidget(remove);
+        m_holdBondRows->addWidget(row);
+    }
+    updateHoldInfo();
+}
+
+void SimulationControlWidget::releaseHeldBond(int a, int b)
+{
+    QVector<QPair<int, int>> pairs = holdset::heldBonds(m_holdBonds, m_atoms.size());
+    pairs.erase(std::remove_if(pairs.begin(), pairs.end(), [a, b](const QPair<int, int>& p) {
+        return (p.first == a && p.second == b) || (p.first == b && p.second == a);
+    }), pairs.end());
+    m_holdBonds = holdset::formatBonds(pairs);
+    refreshHoldBondRows();
+    emit configChanged(buildConfig());
+}
+
+// Claude Generated (Dec 2026) - count line of the held atoms and the MD/Opt note on what a held bond is.
+void SimulationControlWidget::updateHoldInfo()
+{
+    if (!m_holdCountLabel)
+        return;
+    // Only the hold widgets: this also runs while the panel is still being built.
+    SimulationConfig cfg;
+    cfg.freezeMode = m_freezeCombo->currentData().toString();
+    cfg.freezeSelection = m_freezeEdit->text().trimmed();
+    QString error;
+    const int held = holdset::heldAtoms(cfg, m_atoms, &error).size();
+    if (!error.isEmpty()) {
+        m_holdCountLabel->setStyleSheet(QStringLiteral("color: #c0392b; font-size: 11px;"));
+        m_holdCountLabel->setText(error);
+    } else {
+        m_holdCountLabel->setStyleSheet(QStringLiteral("color: gray; font-size: 11px;"));
+        m_holdCountLabel->setText(holdset::atomSpec(cfg).isEmpty()
+                ? tr("no atom held")
+                : tr("%n atom(s) held of %1", nullptr, held).arg(m_atoms.size()));
+    }
+    const bool isMD = m_modeCombo && currentTask() == SimulationConfig::Mode::MolecularDynamics;
+    m_holdForm->setRowVisible(m_holdBondForceCombo, !isMD);
+    m_holdNoteLabel->setText(isMD
+            ? tr("MD: a held bond length is exact (RATTLE constraint, one degree of freedom less each); "
+                 "not with the reactive GFN-FF topology.")
+            : tr("Optimisation: a held bond is a stiff spring, not an exact constraint; it gives by about "
+                 "force / k (a few thousandths of an Å at 10 Eh/Å²)."));
 }
 
 // Claude Generated 2026 - RMSD Metadynamics group (extracted from setupUI).
@@ -1296,6 +1464,7 @@ QWidget* SimulationControlWidget::createWhatBlock()
     advColumn->setSpacing(6);
     advColumn->addWidget(m_mdAdvanced);
     advColumn->addWidget(m_optAdvanced);
+    advColumn->addWidget(createHoldSection());   // Claude Generated (Dec 2026) - MD and Opt
     m_whatToggle = makeAdvancedToggle(m_whatAdvanced, QStringLiteral("whatAdvanced"));
     taskRow->addWidget(m_whatToggle);
     column->addWidget(m_whatAdvanced);
@@ -1861,8 +2030,16 @@ void SimulationControlWidget::updateTaskSummary()
     } else if (task == SimulationConfig::Mode::GeometryOptimization) {
         parts << tr("at most %1 iterations").arg(m_maxIterSpin->value())
               << tr("gradient %1 Eh/Bohr").arg(m_convergenceSpin->value(), 0, 'g', 3);
-        if (m_freezeCombo->currentData().toString() != QLatin1String("none"))
-            parts << tr("holds %1").arg(m_freezeCombo->currentText().toLower());
+    }
+    // Claude Generated (Dec 2026) - held atoms and bonds, both tasks
+    if (task == SimulationConfig::Mode::MolecularDynamics || task == SimulationConfig::Mode::GeometryOptimization) {
+        const SimulationConfig cfg = buildConfig();
+        const int atoms = holdset::heldAtoms(cfg, m_atoms).size();
+        const int bonds = holdset::heldBonds(cfg.holdBonds, m_atoms.size()).size();
+        if (atoms > 0)
+            parts << tr("holds %n atom(s)", nullptr, atoms);
+        if (bonds > 0)
+            parts << tr("holds %n bond length(s)", nullptr, bonds);
     }
     QLabel* summary = task == SimulationConfig::Mode::MolecularDynamics ? m_mdSummary : m_optSummary;
     summary->setText(parts.join(QStringLiteral(", ")));
@@ -2013,6 +2190,8 @@ SimulationConfig SimulationControlWidget::buildConfig() const
     cfg.optKeepParameters = m_optKeepParamsCheck->isChecked();
     cfg.freezeMode = m_freezeCombo->currentData().toString();
     cfg.freezeSelection = m_freezeEdit->text().trimmed();
+    cfg.holdBonds = m_holdBonds;   // Claude Generated (Dec 2026)
+    cfg.holdBondForce = m_holdBondForceCombo->currentData().toDouble();
     cfg.rattleMode    = m_rattleEnableCheck->isChecked() ? m_rattleCombo->currentData().toInt() : 0;
     cfg.rattle12      = m_rattle12Check->isChecked();
     cfg.rattle13      = m_rattle13Check->isChecked();
@@ -2120,7 +2299,7 @@ void SimulationControlWidget::applyConfig(const SimulationConfig& cfg)
         m_modeCombo, m_methodCombo, m_basisCombo, m_chargeSpin, m_spinSpin, m_optimizerCombo, m_tempSlider,
         m_timestepSpin, m_stepsSpin, m_maxIterSpin, m_fpsLimitSpin, m_threadsSpin, m_hmassSpin, m_thermostatCombo, m_couplingSpin,
         m_andersenProbSpin, m_noseChainSpin, m_gpuCombo, m_writeTrjCheck, m_perfCheck,
-        m_convergenceSpin, m_energyConvergenceSpin, m_optKeepParamsCheck, m_freezeCombo, m_freezeEdit,
+        m_convergenceSpin, m_energyConvergenceSpin, m_optKeepParamsCheck, m_freezeCombo, m_freezeEdit, m_holdBondForceCombo,
         m_rattleCombo, m_rattle12Check,
         m_rattle13Check, m_rattleTol12Spin, m_rattleTol13Spin, m_rattleMaxIterSpin,
         m_topologyModeCombo, m_reactFormSpin, m_reactBreakSpin, m_reactCheckEverySpin,
@@ -2182,6 +2361,12 @@ void SimulationControlWidget::applyConfig(const SimulationConfig& cfg)
     selectData(m_freezeCombo, cfg.freezeMode);
     m_freezeEdit->setText(cfg.freezeSelection);
     m_freezeEdit->setEnabled(cfg.freezeMode == QLatin1String("selection"));
+    // Claude Generated (Dec 2026) - held bonds; a stiffness outside the three presets gets its own entry
+    m_holdBonds = cfg.holdBonds;
+    if (m_holdBondForceCombo->findData(cfg.holdBondForce) < 0)
+        m_holdBondForceCombo->addItem(tr("Custom (%1 Eh/Å²)").arg(cfg.holdBondForce), cfg.holdBondForce);
+    selectData(m_holdBondForceCombo, cfg.holdBondForce);
+    refreshHoldBondRows();
     selectData(m_rattleCombo, cfg.rattleMode);
     if (cfg.rattleMode != 0)
         selectData(m_rattleCombo, cfg.rattleMode);
@@ -2258,6 +2443,9 @@ void SimulationControlWidget::applyConfig(const SimulationConfig& cfg)
     updateChargeSpinWarning();
 
     m_mdExtraParams = cfg.mdExtraParams;
+    // Claude Generated (Dec 2026) - the hold's atom numbers belong to the shown structure; without one
+    // they are bound to the next structure that they fit (setMolecule).
+    m_holdAtomCount = m_atoms.isEmpty() ? -1 : int(m_atoms.size());
     // What the panel shows now: a method or solver that was replaced above is not reported back.
     m_config = buildConfig();
     m_config.optSingleShot = cfg.optSingleShot;
@@ -2957,6 +3145,10 @@ void SimulationControlWidget::onModeChanged(int /*index*/)
     m_mdAdvanced->setVisible(isMD);
     m_optMain->setVisible(isOpt);
     m_optAdvanced->setVisible(isOpt);
+    if (m_holdSection) {
+        m_holdSection->setVisible(dynamic);
+        updateHoldInfo();
+    }
     m_spNoteLabel->setVisible(isSP);
     if (m_spResultBox)
         m_spResultBox->setVisible(isSP);

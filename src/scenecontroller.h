@@ -86,6 +86,10 @@ class SceneController : public QObject
     Q_PROPERTY(QQuick3DInstancing* selectionHaloInstancing READ selectionHaloInstancing CONSTANT)
     /// Number of selected atoms; the headset shows the selection shells only while it is > 0.
     Q_PROPERTY(int selectionCount READ selectionCount NOTIFY selectionChanged)
+    /// Claude Generated (Dec 2026) - translucent shells around the atoms a simulation holds in place
+    /// (desktop and headset); held bond lengths are drawn as thicker gold bonds in the bond table.
+    Q_PROPERTY(QQuick3DInstancing* heldHaloInstancing READ heldHaloInstancing CONSTANT)
+    Q_PROPERTY(bool heldAtomsVisible READ heldAtomsVisible NOTIFY heldChanged)
     Q_PROPERTY(bool nciVisible READ nciVisible NOTIFY nciChanged)
     Q_PROPERTY(QVariantList nciLabels READ nciLabels NOTIFY nciChanged)
     // Rubber-band (box) selection rectangle in viewport pixels (structure editing).
@@ -189,6 +193,10 @@ public:
     // visible overlays are packed into the two combined overlay instancing buffers.
     QQuick3DInstancing* overlayAtomInstancing() const;
     QQuick3DInstancing* selectionHaloInstancing() const;
+    QQuick3DInstancing* heldHaloInstancing() const;   // Claude Generated (Dec 2026)
+    bool heldAtomsVisible() const { return !m_heldAtoms.isEmpty(); }
+    /// Claude Generated (Dec 2026) - mark held atoms (zero-based) and held bond lengths (zero-based pairs).
+    void setHeld(const QVector<int>& atoms, const QVector<QPair<int, int>>& bonds);
     QQuick3DInstancing* overlayBondInstancing() const;
     bool overlayVisible() const { return m_overlayVisible; }
     int overlayCount() const { return m_overlays.size(); }
@@ -511,6 +519,12 @@ public:
     QVector3D cameraWorldPos() const { return m_sceneCenter + m_pan + QVector3D(0, 0, m_cameraDistance); }
     /// Pick nearest atom under viewport pixel (sx,sy); returns index or -1.
     int pickAtom(float sx, float sy, float viewW, float viewH, int excludeIndex = -1) const;
+    /** Claude Generated (Dec 2026) - atom under (sx,sy) within its DRAWN sphere (at least the bond radius), not the
+     *  generous pick radius of pickAtom(), so a click on a bond between two atoms is not taken by an atom. */
+    int pickAtomDrawn(float sx, float sy, float viewW, float viewH) const;
+    /** Claude Generated (Dec 2026) - drawn bond whose projected segment passes within @p maxPx pixels of (sx,sy)
+     *  (holdpick::pickBond on the replicated projection); {-1,-1} when none. */
+    QPair<int, int> pickBond(float sx, float sy, float viewW, float viewH, float maxPx = 6.0f) const;
     /** Inverse of the pick ray at a reference depth: the model-local point under
      *  the screen position (sx,sy), taken on the camera-facing plane through
      *  @p depthRefLocal. Used by the molecule builder to place atoms where the
@@ -543,6 +557,7 @@ signals:
     void rubberBandChanged();
     void editHintChanged();
     void selectionChanged();   // Claude Generated 2026
+    void heldChanged();        // Claude Generated (Dec 2026)
 
 private:
     void rebuildGeometry();        // recompute atom items + bond segments
@@ -557,6 +572,9 @@ private:
 
     AtomInstancing* m_atomInstancing = nullptr;
     AtomInstancing* m_selectionHaloInstancing = nullptr;   // shells around selected atoms (VR)
+    AtomInstancing* m_heldHaloInstancing = nullptr;        // Claude Generated (Dec 2026) - shells around held atoms
+    QSet<int> m_heldAtoms;
+    QSet<QPair<int, int>> m_heldBonds;                     // (min, max)
     BondInstancing* m_bondInstancing = nullptr;
     BondInstancing* m_arrowShaft = nullptr; // force-vector shafts (#Cylinder)
     BondInstancing* m_arrowTip = nullptr;   // force-vector tips (#Cone)

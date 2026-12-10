@@ -62,6 +62,22 @@ Node {
         }
     }
 
+    // Claude Generated (Dec 2026) - atoms a simulation holds in place: a translucent blue shell
+    // (colour and alpha per instance, SceneController::rebuildAtoms), unlit, no depth write so the
+    // atom inside stays visible. Held bond lengths are coloured in the bond table itself.
+    ToggledModel {
+        source: "#Sphere"
+        visible: content.ctl.heldAtomsVisible
+        pickable: false
+        instancing: content.inst.heldHaloInstancing
+        materials: PrincipledMaterial {
+            baseColor: "white"
+            lighting: PrincipledMaterial.NoLighting
+            alphaMode: PrincipledMaterial.Blend
+            depthDrawMode: Material.NeverDepthDraw
+        }
+    }
+
     // RMSD overlay: second structure, opaque, with HSV-shifted element
     // colours (set per-instance) so it reads as the "other" molecule while
     // staying element-coded. Shares the molecule's rotation.

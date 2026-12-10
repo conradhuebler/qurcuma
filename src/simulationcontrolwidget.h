@@ -27,6 +27,7 @@ class QTableWidget;
 class QMenu;
 class QFormLayout;
 class QHBoxLayout;
+class QVBoxLayout;
 class CollapsibleSection;
 class TemperatureSlider;  // Claude Generated 2026 - vertical temperature-colored slider
 
@@ -74,6 +75,8 @@ public:
     /// A worker thread is up or a single point of this panel is computing; nothing else may start.
     /// Claude Generated 2026 (docs/WP-compute-unification.md U1).
     bool isBusy() const { return m_backend != nullptr || m_spBusy; }
+    /// Claude Generated (Dec 2026) - where the current MD/Opt runs (null when idle), for live hold changes.
+    SimulationBackend* backend() const { return m_backend; }
 
     /// Single point of the panel (task SP), driven by MainWindow, which owns the CurcumaJob:
     /// busy locks the panel like a run and turns Stop into "drop the result" (curcuma's SCF
@@ -130,6 +133,7 @@ public:
         const QVector<MolBond>& bonds = {});
 
     const QVector<MolAtom>& currentAtoms() const { return m_atoms; }
+    const QVector<MolBond>& currentBonds() const { return m_bonds; }   // Claude Generated (Dec 2026)
 
     SimulationConfig currentConfig() const { return buildConfig(); }
 
@@ -204,6 +208,8 @@ signals:
     /** @brief Diagnostic text of the remote connection (ssh messages, errors); MainWindow
      *  puts it into the Output panel. */
     void remoteLog(const QString& text);
+    /// Claude Generated (Dec 2026) - held atoms/bonds set by number were released (atom count changed).
+    void holdDropped(const QString& message);
     /** @brief ▶ with task "Single point": MainWindow runs @p cfg as a CurcumaJob (method, charge,
      *  spin) and reports back through setSinglePointBusy/Result. Claude Generated 2026. */
     void singlePointRequested(SimulationConfig cfg);
@@ -332,6 +338,10 @@ private:
     CollapsibleSection* createRmsdMtdSection();
     CollapsibleSection* createWallSection();
     CollapsibleSection* createGrabSection();
+    CollapsibleSection* createHoldSection();   // Claude Generated (Dec 2026)
+    void refreshHoldBondRows();
+    void releaseHeldBond(int a, int b);
+    void updateHoldInfo();
     /// Show only the thermostat fields the chosen thermostat reads.
     void updateThermostatRows();
     /// Show the GFN-FF topology row only for GFN-FF.
@@ -435,8 +445,18 @@ private:
     // --- Optimization parameters ---
     QDoubleSpinBox* m_convergenceSpin = nullptr;
     QDoubleSpinBox* m_energyConvergenceSpin = nullptr;   // Claude Generated 2026
-    QComboBox* m_freezeCombo = nullptr;       // Claude Generated 2026 - atoms held during Opt
+    QComboBox* m_freezeCombo = nullptr;       // Claude Generated 2026 - held atoms (MD and Opt since Dec 2026)
     QLineEdit* m_freezeEdit = nullptr;
+    // Claude Generated (Dec 2026) - section "Hold atoms and bonds" (What ▸ Advanced, MD and Opt)
+    CollapsibleSection* m_holdSection = nullptr;
+    QLabel* m_holdCountLabel = nullptr;
+    QWidget* m_holdBondBox = nullptr;
+    QVBoxLayout* m_holdBondRows = nullptr;
+    QComboBox* m_holdBondForceCombo = nullptr;
+    QLabel* m_holdNoteLabel = nullptr;
+    QFormLayout* m_holdForm = nullptr;
+    QString m_holdBonds;                      // SimulationConfig::holdBonds, one-based "8-11,1-2"
+    int m_holdAtomCount = -1;                 // atom count the numbered hold was set for (-1 = not bound yet)
     QCheckBox* m_optKeepParamsCheck = nullptr;  // Claude Generated 2026 - keep FF params across interactive Opt restarts
 
     // --- MD/Opt specific groups (shown/hidden based on mode) ---

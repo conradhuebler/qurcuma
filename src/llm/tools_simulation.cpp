@@ -304,7 +304,7 @@ SimulationConfig configFromArgs(const SimulationConfig& base, const QJsonObject&
     if (args.value(QStringLiteral("rattle_angles")).isBool())
         cfg.rattle13 = args.value(QStringLiteral("rattle_angles")).toBool();
     takeDouble("hydrogen_mass", cfg.hmass);
-    // Held atoms (opt). The keywords map onto the dock's modes; anything else is
+    // Held atoms (MD and opt since Dec 2026). The keywords map onto the dock's modes; anything else is
     // a selection. Claude Generated 2026.
     const QString hold = args.value(QStringLiteral("hold_atoms")).toString().trimmed();
     if (!hold.isEmpty()) {
@@ -317,6 +317,12 @@ SimulationConfig configFromArgs(const SimulationConfig& base, const QJsonObject&
             cfg.freezeSelection = hold;
         }
     }
+    // Claude Generated (Dec 2026) - held bond lengths, ONE-based "i-j,k-l"; "none" releases them.
+    if (args.contains(QStringLiteral("hold_bonds"))) {
+        const QString bonds = args.value(QStringLiteral("hold_bonds")).toString().trimmed();
+        cfg.holdBonds = bonds == QLatin1String("none") ? QString() : bonds;
+    }
+    takeDouble("hold_bond_force", cfg.holdBondForce);
     takeString("topology", cfg.topologyMode);
     takeString("gpu", cfg.gpu);
     return cfg;
@@ -425,7 +431,11 @@ int registerSimulationTools(ToolRegistry& registry, const SimulationToolContext&
             "energy_convergence": { "type": "number", "minimum": 1e-4, "maximum": 10,
                              "description": "opt only: energy change between iterations below which it is converged, in kJ/mol (default 0.1)" },
             "hold_atoms":  { "type": "string",
-                             "description": "opt only: atoms that keep their position. 'heavy' holds every non-hydrogen atom and relaxes only the hydrogens -- the usual way to prepare an X-ray structure (its heavy atoms are well determined, its X-H bonds systematically short) before comparing energies; 'hydrogens' holds the H; 'none' (default); anything else is a ONE-based selection like '1:20,F2'" },
+                             "description": "md and opt: atoms that keep their position (md: zero velocity, no thermostat; opt: gradient zeroed). 'heavy' holds every non-hydrogen atom and relaxes only the hydrogens -- the usual way to prepare an X-ray structure (its heavy atoms are well determined, its X-H bonds systematically short) before comparing energies; 'hydrogens' holds the H; 'none' (default); anything else is a ONE-based selection like '1:20,F2'" },
+            "hold_bonds":  { "type": "string",
+                             "description": "md and opt: atom pairs whose distance is held at its start value, ONE-based 'i-j,k-l' like '8-11,1-2'; 'none' releases them. md: exact (RATTLE constraint, not with topology 'react'); opt: a stiff harmonic spring of force constant hold_bond_force, so the length gives by about force/k" },
+            "hold_bond_force": { "type": "number", "minimum": 0.01, "maximum": 1000,
+                             "description": "opt only: force constant k of the hold_bonds springs in Eh/Angstrom^2 (default 10; a C-C bond itself is about 0.7)" },
             "keep_alive":  { "type": "boolean",
                              "description": "opt only: keep restarting the optimiser instead of stopping when it converges. Needed only to pull on atoms against it; it never ends by itself, so stop_simulation is the only way out (default false)" },
             "rattle":      { "type": "string", "enum": ["off", "all", "h_only"],
@@ -457,6 +467,11 @@ int registerSimulationTools(ToolRegistry& registry, const SimulationToolContext&
                     "rattle cannot be combined with topology 'react': constrained bonds cannot "
                     "break. Set rattle 'off' or choose topology 'auto'/'constant'."));
             }
+            // Claude Generated (Dec 2026) - a hold that does not fit the structure (or held bonds with
+            // 'react') is refused here, before anything starts, with the worker's own text.
+            const QString holdWhy = SimulationWorker::holdRefusal(cfg, control->currentAtoms());
+            if (!holdWhy.isEmpty())
+                return ToolResult::failure(holdWhy);
             QString error;
             if (!control->startRun(cfg, &error))
                 return ToolResult::failure(error);
@@ -483,10 +498,15 @@ int registerSimulationTools(ToolRegistry& registry, const SimulationToolContext&
                 if (effective.method == QLatin1String("gfnff"))
                     data.insert(QStringLiteral("topology"), effective.topologyMode);
             }
-            if (!md) {
+            if (!md)
                 data.insert(QStringLiteral("keep_alive"), !cfg.optSingleShot);
-                data.insert(QStringLiteral("hold_atoms"), effective.freezeMode == QLatin1String("selection")
-                        ? effective.freezeSelection : effective.freezeMode);
+            // Claude Generated (Dec 2026) - held atoms and bond lengths, both tasks
+            data.insert(QStringLiteral("hold_atoms"), effective.freezeMode == QLatin1String("selection")
+                    ? effective.freezeSelection : effective.freezeMode);
+            if (!effective.holdBonds.isEmpty()) {
+                data.insert(QStringLiteral("hold_bonds"), effective.holdBonds);
+                if (!md)
+                    data.insert(QStringLiteral("hold_bond_force"), effective.holdBondForce);
             }
             QString note = md
                 ? QStringLiteral("MD started: %1 steps of %2 fs at %3 K with %4. Ask "

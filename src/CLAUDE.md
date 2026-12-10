@@ -32,6 +32,7 @@ Detail per topic lives in `docs/architecture/`; this file keeps rules and entry 
 - One thread setting for in-process work (`SimulationConfig::threads`, 0 = Auto, `methodcatalog::resolvedThreads`, resolved where it runs): MD, Opt, SP/orbitals, charges, NCI. The toolbar's "External threads" only sets `OMP_NUM_THREADS` of an external program. A `threads` key in the `simplemd` block wins over the top-level one, so both are set.
 - A stale `stop` file in the CWD aborts curcuma runs at step 0 (and a `wf_save` SCF after one iteration); `SimulationWorker` and the `wavefunction` job remove it at run start.
 - Grab force is sticky (held until mouse release, re-read every MD step / Opt iteration).
+- Held atoms and bond lengths (MD and Opt), changeable during a local run (`SimulationBackend::setHolds`: MD before the next step, also paused; Opt at a keep-alive restart): one-based texts in `SimulationConfig` (`freezeSelection`, `holdBonds`), parsed only by curcuma's `HoldSelection` via `holdset.h`; MD bonds are exact RATTLE, Opt bonds are springs; a hold set by atom number is dropped when the atom count changes (`SimulationControlWidget::setMolecule`). [WP-hold-atoms-bonds.md](../docs/WP-hold-atoms-bonds.md)
 - Reactive GFN-FF (`topology_mode=react`): the viewer draws curcuma's own bond list, the geometric hysteresis is only the fallback.
 - Details, walls, thermostat, temperature ramps, charts: [simulation-gui.md](../docs/architecture/simulation-gui.md).
 
@@ -40,7 +41,7 @@ Detail per topic lives in `docs/architecture/`; this file keeps rules and entry 
 - Not implemented: pressure as a barostat (Haber-Bosch scenarios use wall volume only).
 
 ## Interaction and editing
-- Left-drag rotate, right-drag pan, wheel zoom, middle-click reset, click picks. Interaction modes are one exclusive enum (`None/Edit/Measure/BondEdit/Build`) switched in `setInteractionMode()`; Esc steps back one level.
+- Left-drag rotate, right-drag pan, wheel zoom, middle-click reset, click picks, Ctrl/Shift+drag on empty space box-selects (all modes but Measure/Bond-edit), Ctrl+Alt+click on an atom or bond toggles holding it (plain Alt+click is taken by KWin with Alt as window-action key). Interaction modes are one exclusive enum (`None/Edit/Measure/BondEdit/Build`) switched in `setInteractionMode()`; Esc steps back one level.
 - WASD/QE rotate the scene (filter in `MainWindow::eventFilter`); active in Edit, in a running simulation, and in View/Measure while the viewport has focus.
 - Count-changing edits are single-frame only (`canEditStructure`); undo goes through snapshots.
 - [interaction-editing.md](../docs/architecture/interaction-editing.md), [builder.md](../docs/architecture/builder.md) (`buildtools.*`, `fragmentlibrary.*`, `scenefiller.*`; tests `test_buildtools`, `test_scenefiller`).

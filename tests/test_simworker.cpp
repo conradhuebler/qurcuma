@@ -35,7 +35,9 @@
 
 #include <sys/resource.h>
 
+#include <algorithm>
 #include <atomic>
+#include <tuple>
 #include <chrono>
 #include <clocale>
 #include <thread>
@@ -335,6 +337,284 @@ int main(int argc, char** argv)
         check(r.error.isEmpty() && r.energies.size() >= 3 && r.reason.contains(QLatin1String("stopped by the user")),
             QStringLiteral("keep-alive optimisation with %1 converges, restarts and stops on request: %2 frames %3")
                 .arg(solver).arg(r.energies.size()).arg(r.error));
+    }
+
+    // --- held atoms and held bond lengths (Claude Generated, Dec 2026) -----------------------
+    {
+        // Butane (anti), curcuma test_cases/structures/medium/butane.anti.xyz; C1, C5, C8, C11 one-based.
+        const float xyz[14][3] = { { 0.0f, 0.0f, 0.0f }, { 1.094f, 0.0f, 0.0f }, { -0.364667f, 1.031415f, 0.0f },
+            { -0.364667f, -0.515707f, 0.893354f }, { -0.512822f, -0.774708f, -1.248827f },
+            { -0.148154f, -0.259001f, -2.142181f }, { -0.148154f, -1.806123f, -1.248827f },
+            { -2.042822f, -0.774708f, -1.248827f }, { -2.407489f, -1.806123f, -1.248827f },
+            { -2.407489f, -0.259001f, -0.355473f }, { -2.555644f, 0.0f, -2.497654f }, { -3.649644f, 0.0f, -2.497654f },
+            { -2.190977f, -0.515707f, -3.391008f }, { -2.190977f, 1.031415f, -2.497654f } };
+        const char* el = "CHHHCHHCHHCHHH";
+        QVector<MolAtom> butane(14);
+        for (int i = 0; i < 14; ++i) {
+            butane[i].element = QString(QLatin1Char(el[i]));
+            butane[i].position = QVector3D(xyz[i][0], xyz[i][1], xyz[i][2]);
+        }
+        SimulationConfig c;
+        c.method = QStringLiteral("gfnff");
+        c.fpsLimit = 1000;
+        c.writeTrajectory = false;
+        c.freezeMode = QStringLiteral("selection");
+        c.freezeSelection = QStringLiteral("1,5");
+        c.holdBonds = QStringLiteral("8-11");
+        const QJsonObject sd = SimulationWorker::mdController(c, 1).value("simplemd").toObject();
+        check(sd.value("hold_atoms").toString() == QLatin1String("1,5") && sd.value("hold_bonds").toString() == QLatin1String("8-11"),
+            "MD controller carries hold_atoms and hold_bonds");
+        SimulationConfig plain;
+        check(!SimulationWorker::mdController(plain, 1).value("simplemd").toObject().contains("hold_atoms"),
+            "no hold: no hold key (curcuma default)");
+
+        // MD: held atoms stay (float-exact in the frames), the held bond within 2e-4 A
+        auto runFrames = [&](const SimulationConfig& cfg, QVector<MolAtom> atoms, int frames,
+                             std::vector<QVector3D>& first, std::vector<QVector3D>& last, QString& error) {
+            SimulationWorker worker;
+            worker.setMolecule(atoms);
+            worker.setConfig(cfg);
+            QEventLoop loop;
+            int n = 0;
+            double maxBondDev = 0.0, maxHeld = 0.0;
+            const double d0 = (atoms[7].position - atoms[10].position).length();
+            QObject::connect(&worker, &SimulationWorker::frameReady, [&](SimulationFramePtr f) {
+                if (f->positions.size() != size_t(atoms.size()))
+                    return;
+                if (n == 0)
+                    first = f->positions;
+                last = f->positions;
+                maxBondDev = std::max(maxBondDev, double(std::abs((f->positions[7] - f->positions[10]).length() - d0)));
+                maxHeld = std::max({ maxHeld, double((f->positions[0] - atoms[0].position).length()),
+                    double((f->positions[4] - atoms[4].position).length()) });
+                if (++n >= frames)
+                    worker.requestStop();
+            });
+            QObject::connect(&worker, &SimulationWorker::errorOccurred, [&](const QString& e) { error = e; });
+            QObject::connect(&worker, &SimulationWorker::finished, [&](const QString&, bool) { loop.quit(); });
+            std::atomic<bool> done { false };
+            std::thread stopper([&] {
+                for (int waited = 0; waited < 60000 && !done.load(); waited += 20)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                worker.requestStop();
+            });
+            QTimer::singleShot(0, &worker, &SimulationWorker::run);
+            loop.exec();
+            done = true;
+            stopper.join();
+            return std::make_tuple(n, maxHeld, maxBondDev);
+        };
+        std::vector<QVector3D> first, last;
+        QString error;
+        c.steps = 400;
+        c.timestep = 0.5;
+        const auto [mdFrames, mdHeld, mdBond] = runFrames(c, butane, 400, first, last, error);
+        double moved = 0.0;
+        for (size_t i = 0; i < last.size(); ++i)
+            moved = std::max(moved, double((last[i] - butane[int(i)].position).length()));
+        std::printf("     MD 400 steps: %d frames, held atoms moved %.3g A, |d(8,11) - d0| <= %.3g A, mobile atoms up to %.3f A\n",
+            mdFrames, mdHeld, mdBond, moved);
+        check(error.isEmpty() && mdFrames >= 300 && mdHeld == 0.0 && mdBond < 2e-4 && moved > 0.05,
+            "MD: atoms 1 and 5 in place in every frame, bond 8-11 held, the rest moves");
+
+        // Opt: bond 8-11 stretched by 0.1 A, held as a spring of k = 10 Eh/A^2; atoms 1 and 5 held
+        QVector<MolAtom> stretched = butane;
+        const QVector3D u = (butane[10].position - butane[7].position).normalized();
+        for (int a : { 10, 11, 12, 13 })
+            stretched[a].position += 0.1f * u;
+        SimulationConfig o = c;
+        o.mode = M::GeometryOptimization;
+        o.steps = 300;
+        o.optSingleShot = true;
+        o.holdBondForce = 10.0;
+        error.clear();
+        first.clear();
+        last.clear();
+        {
+            SimulationWorker worker;
+            worker.setMolecule(stretched);
+            worker.setConfig(o);
+            QEventLoop loop;
+            QObject::connect(&worker, &SimulationWorker::frameReady, [&](SimulationFramePtr f) { last = f->positions; });
+            QObject::connect(&worker, &SimulationWorker::errorOccurred, [&](const QString& e) { error = e; });
+            QObject::connect(&worker, &SimulationWorker::finished, [&](const QString&, bool) { loop.quit(); });
+            QTimer::singleShot(0, &worker, &SimulationWorker::run);
+            loop.exec();
+        }
+        const double dStart = (stretched[7].position - stretched[10].position).length();
+        const double dEnd = last.size() == 14 ? (last[7] - last[10]).length() : 0.0;
+        const double heldOpt = last.size() == 14
+            ? std::max((last[0] - stretched[0].position).length(), (last[4] - stretched[4].position).length()) : 1.0;
+        std::printf("     Opt: d(8,11) %.4f -> %.4f A (spring k = 10 Eh/A^2, deviation %.4f A), held atoms moved %.3g A\n",
+            dStart, dEnd, dEnd - dStart, heldOpt);
+        check(error.isEmpty() && std::abs(dEnd - dStart) < 0.01 && heldOpt == 0.0,
+            "Opt: the held bond stays within 0.01 A of its start (a spring), held atoms in place");
+
+        // interactive (keep-alive) optimisation of the unstretched structure: the spring keeps its first target
+        for (const QString& solver : methodcatalog::offeredSolvers()) {
+            SimulationConfig k = c;
+            k.optimizer = solver;
+            k.mode = M::GeometryOptimization;
+            k.steps = 300;
+            k.optSingleShot = false;
+            std::vector<QVector3D> f0, f1;
+            QString kerr;
+            const auto [kFrames, kHeld, kBond] = runFrames(k, butane, 60, f0, f1, kerr);
+            const double dLast = f1.size() == 14 ? std::abs((f1[7] - f1[10]).length() - (butane[7].position - butane[10].position).length()) : 1.0;
+            std::printf("     keep-alive Opt (%s): %d frames, held atoms moved %.3g A, |d(8,11) - d0| last frame %.4f A, largest in any frame %.4f A\n",
+                qPrintable(k.optimizer), kFrames, kHeld, dLast, kBond);
+            check(kerr.isEmpty() && kHeld == 0.0 && dLast < 0.01,
+                QStringLiteral("keep-alive Opt with %1: held atoms in place, held bond within 0.01 A").arg(solver));
+        }
+
+        // --- live hold change (Claude Generated, Dec 2026): SimulationWorker::setHolds during a run --------
+        {
+            // MD without hold; at frame 50 pause, hold C1, C5 and bond C8-C11 while paused, resume; at 250
+            // frames after the change release everything; held atoms must be float-exact from the change on.
+            SimulationConfig live = c;
+            live.freezeMode = QStringLiteral("none");
+            live.freezeSelection.clear();
+            live.holdBonds.clear();
+            live.steps = 100000;
+            SimulationWorker worker;
+            worker.setMolecule(butane);
+            worker.setConfig(live);
+            QEventLoop loop;
+            int n = 0, afterHold = -1, afterRelease = -1, appliedWhilePaused = 0;
+            bool paused = false;
+            std::vector<QVector3D> ref, relRef;
+            double dRef = 0.0, maxHeld = 0.0, maxDev = 0.0, releasedMove = 0.0;
+            QStringList messages;
+            QString lerr;
+            QObject::connect(&worker, &SimulationWorker::holdsApplied, [&](const QString& m, bool ok) {
+                messages << m;
+                if (!ok)
+                    lerr = m;
+                if (paused) {
+                    ++appliedWhilePaused;
+                    paused = false;
+                    worker.requestResume();
+                }
+                if (afterHold < 0)
+                    afterHold = 0;
+                else
+                    afterRelease = 0;
+            });
+            QObject::connect(&worker, &SimulationWorker::frameReady, [&](SimulationFramePtr f) {
+                if (f->positions.size() != 14)
+                    return;
+                ++n;
+                if (n == 50) {
+                    worker.requestPause();
+                    paused = true;
+                    worker.setHolds({ 0, 4 }, { { 10, 7 } });
+                }
+                if (afterHold >= 0 && afterRelease < 0) {
+                    if (afterHold == 0) {
+                        ref = f->positions;  // first step after the change: held atoms where they were
+                        dRef = (ref[7] - ref[10]).length();
+                    }
+                    for (int a : { 0, 4 })
+                        maxHeld = std::max(maxHeld, double((f->positions[a] - ref[a]).length()));
+                    maxDev = std::max(maxDev, std::abs(double((f->positions[7] - f->positions[10]).length()) - dRef));
+                    if (++afterHold == 250)
+                        worker.setHolds({}, {});
+                } else if (afterRelease >= 0) {
+                    if (afterRelease == 0)
+                        relRef = f->positions;
+                    releasedMove = std::max(releasedMove, double((f->positions[0] - relRef[0]).length()));
+                    if (++afterRelease >= 200)
+                        worker.requestStop();
+                }
+            });
+            QObject::connect(&worker, &SimulationWorker::errorOccurred, [&](const QString& e) { lerr = e; });
+            QObject::connect(&worker, &SimulationWorker::finished, [&](const QString&, bool) { loop.quit(); });
+            QTimer::singleShot(120000, &worker, [&] { worker.requestResume(); worker.requestStop(); });
+            QTimer::singleShot(0, &worker, &SimulationWorker::run);
+            loop.exec();
+            std::printf("     live MD hold: applied while paused %d, %d frames held: atoms moved %.3g A, |d(8,11) - d_change| <= %.3g A;"
+                        " released atom moved %.3f A in 200 frames\n     %s\n",
+                appliedWhilePaused, afterHold, maxHeld, maxDev, releasedMove, qPrintable(messages.join(QLatin1String(" | "))));
+            check(lerr.isEmpty() && appliedWhilePaused == 1 && afterHold >= 250 && maxHeld == 0.0 && maxDev < 2e-4,
+                "live MD hold (set while paused): atoms 1, 5 in place from the change on, bond 8-11 held at its length then");
+            check(afterRelease >= 200 && releasedMove > 1e-3, "live MD release: atom 1 moves again");
+            check(!messages.isEmpty() && messages.first().contains(QLatin1String("degrees of freedom")),
+                "the worker reports the live change (DOF, removed kinetic energy)");
+        }
+        {
+            // keep-alive optimisation of the stretched structure, no hold at the start; after 3 frames hold
+            // C1, C5 and C8-C11 at the geometry reached; the bond must stay near that length (spring k = 10).
+            SimulationConfig live = c;
+            live.mode = M::GeometryOptimization;
+            live.optimizer = QStringLiteral("lbfgspp");
+            live.freezeMode = QStringLiteral("none");
+            live.freezeSelection.clear();
+            live.holdBonds.clear();
+            live.steps = 300;
+            live.optSingleShot = false;
+            SimulationWorker worker;
+            worker.setMolecule(stretched);
+            worker.setConfig(live);
+            QEventLoop loop;
+            int n = 0, afterHold = -1;
+            std::vector<QVector3D> lastFrame, ref, finalFrame;
+            QString lerr;
+            QObject::connect(&worker, &SimulationWorker::holdsApplied, [&](const QString& m, bool ok) {
+                if (!ok)
+                    lerr = m;
+                ref = lastFrame;  // the optimiser restarts from the last geometry it reported
+                afterHold = 0;
+            });
+            QObject::connect(&worker, &SimulationWorker::frameReady, [&](SimulationFramePtr f) {
+                if (f->positions.size() != 14)
+                    return;
+                lastFrame = f->positions;
+                if (++n == 3)
+                    worker.setHolds({ 0, 4 }, { { 10, 7 } });
+                if (afterHold >= 0) {
+                    finalFrame = f->positions;
+                    if (++afterHold >= 40)
+                        worker.requestStop();
+                }
+            });
+            QObject::connect(&worker, &SimulationWorker::errorOccurred, [&](const QString& e) { lerr = e; });
+            QObject::connect(&worker, &SimulationWorker::finished, [&](const QString&, bool) { loop.quit(); });
+            QTimer::singleShot(0, &worker, &SimulationWorker::run);
+            std::atomic<bool> done { false };
+            std::thread stopper([&] {
+                for (int waited = 0; waited < 60000 && !done.load(); waited += 20)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                worker.requestStop();
+            });
+            loop.exec();
+            done = true;
+            stopper.join();
+            const bool okFrames = ref.size() == 14 && finalFrame.size() == 14;
+            const double dRef = okFrames ? (ref[7] - ref[10]).length() : 0.0;
+            const double dEnd = okFrames ? (finalFrame[7] - finalFrame[10]).length() : 0.0;
+            const double moved = okFrames
+                ? std::max((finalFrame[0] - ref[0]).length(), (finalFrame[4] - ref[4]).length()) : 1.0;
+            std::printf("     live Opt hold after 3 frames: d(8,11) at the change %.4f A (free optimum ~1.521), last %.4f A, held atoms moved %.3g A\n",
+                dRef, dEnd, moved);
+            check(lerr.isEmpty() && okFrames && std::abs(dEnd - dRef) < 0.01 && moved == 0.0,
+                "live Opt hold: bond kept near its length at the change (spring), atoms 1, 5 in place");
+        }
+
+        // refusals before anything runs
+        SimulationConfig bad = c;
+        bad.freezeSelection = QStringLiteral("1,99");
+        check(!SimulationWorker::holdRefusal(bad, butane).isEmpty(), "hold of atom 99 in a 14-atom structure is refused");
+        bad = c;
+        bad.topologyMode = QStringLiteral("react");
+        check(!SimulationWorker::holdRefusal(bad, butane).isEmpty(), "held bonds with reactive GFN-FF are refused");
+        bad.mode = M::GeometryOptimization;
+        check(SimulationWorker::holdRefusal(bad, butane).isEmpty(), "... but not in an optimisation (springs)");
+        bad = c;
+        bad.freezeSelection = QStringLiteral("1:14");
+        bad.holdBonds.clear();
+        const Run refused = runWorker(butane, bad, 10000);
+        check(refused.aborted && refused.error.contains(QLatin1String("every atom")),
+            QStringLiteral("a run holding every atom is refused with a message: %1").arg(refused.error));
     }
 
     // --- the basis set reaches the QM engine in MD ----------------------------------------

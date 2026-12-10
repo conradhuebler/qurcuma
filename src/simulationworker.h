@@ -88,8 +88,14 @@ struct SimulationConfig {
     // are systematically short; "hydrogens" is the reverse; "selection" takes
     // freezeSelection in curcuma's one-based grammar ("1:20,F2"). Passed to the
     // OptimizerDriver as per-atom constraints (0 = fixed).
+    // Since Dec 2026 also for MD (curcuma SimpleMD hold_atoms: infinite mass, zero velocity).
     QString freezeMode = "none";      // none | heavy | hydrogens | selection
     QString freezeSelection;
+    // Claude Generated (Dec 2026) - bond lengths held at their start value, one-based pairs in
+    // curcuma's grammar "8-11,1-2". MD: exact RATTLE constraints (SimpleMD hold_bonds); Opt: stiff
+    // harmonic springs E = 1/2 k (r - r0)^2 with k = holdBondForce [Eh/A^2] (opt hold_bonds).
+    QString holdBonds;
+    double holdBondForce = 10.0;
     bool writeTrajectory = false; // Also write .trj.xyz file to disk
     int fpsLimit = 30;            // Simulation speed in steps/sec (0 = unlimited)
     bool performanceAnalysis = false; // Per-frame timing stats every N steps
@@ -249,6 +255,8 @@ public:
     /** @brief The curcuma controller of an MD run / the energy controller of an optimisation for
      *  @p cfg with @p threads (already resolved). Claude Generated 2026, for test_simworker. */
     static QJsonObject mdController(const SimulationConfig& cfg, int threads);
+    /// Claude Generated (Dec 2026) - why the held atoms/bonds of @p cfg cannot run on @p atoms ("" = fine).
+    static QString holdRefusal(const SimulationConfig& cfg, const QVector<MolAtom>& atoms);
     static QJsonObject energyController(const SimulationConfig& cfg, int threads);
     /** @brief cfg.threads resolved for this machine, method and molecule (Auto = 0). */
     int threadCount() const;
@@ -332,6 +340,14 @@ public slots:
     /** @brief Live-set the wall steepness parameter β. Thread-safe. */
     void setWallBeta(double beta);
 
+    /** @brief Claude Generated (Dec 2026) - replace the held atoms and held bond lengths of the RUNNING run
+     *  (complete lists, zero-based). Thread-safe (mutex), callable directly from the GUI thread. MD: applied
+     *  before the next step, also while paused (SimpleMD::changeHolds: newly held atoms at rest, bonds held at
+     *  their current length, DOF recounted). Opt: the running Optimize() ends at its next iteration and the
+     *  keep-alive loop restarts with the new hold (OptimizerDriver::setConstraints/setHeldBonds). The outcome
+     *  is reported by holdsApplied(). */
+    void setHolds(QVector<int> atoms, QVector<QPair<int, int>> bonds);
+
 signals:
     /**
      * @brief Emitted after each dump step with updated atom positions.
@@ -356,6 +372,8 @@ signals:
 
     /** @brief Emitted when simulation enters paused state. */
     void paused();
+    /** @brief Claude Generated (Dec 2026) - result of setHolds() (@p ok false: refused, the old hold stays). */
+    void holdsApplied(const QString& message, bool ok);
 
 private slots:
     // Timer-driven MD: fires every 1000/fpsLimit ms. One fire = one md.step() + one emit.
@@ -431,6 +449,13 @@ private:
 
     // Live global temperature: written by the GUI thread (setTargetTemperature), read once per
     // step by the worker thread in performMDStep() and pushed into SimpleMD. Claude Generated 2026.
+    // Claude Generated (Dec 2026) - live hold change, buffered like the temperature setpoint
+    QMutex m_holdMutex;
+    QVector<int> m_pendingHeldAtoms;
+    QVector<QPair<int, int>> m_pendingHeldBonds;
+    QAtomicInt m_holdChangePending{ 0 };
+    void applyPendingHoldsMD();
+    QString holdReport(int atoms, int bonds) const;
     QMutex m_tempMutex;
     double m_pendingTemperature = 0.0;
     bool m_pendingTemperatureValid = false;

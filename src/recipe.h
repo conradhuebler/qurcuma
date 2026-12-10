@@ -43,6 +43,8 @@ inline const QStringList& keptKeys()
         QStringLiteral("performanceAnalysis"), QStringLiteral("performanceInterval"),
         QStringLiteral("writeTrajectory"), QStringLiteral("optKeepParameters"),
         QStringLiteral("threads"),   // Claude Generated 2026 - a machine setting, like the GPU
+        // Claude Generated (Dec 2026) - atom numbers of the shown structure, not a protocol
+        QStringLiteral("freezeSelection"), QStringLiteral("holdBonds"),
     };
     return keys;
 }

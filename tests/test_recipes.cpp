@@ -51,6 +51,10 @@ SimulationConfig oddConfig()
     c.steps = 777;
     c.convergence = 3e-5;
     c.optKeepParameters = false;
+    c.freezeMode = QStringLiteral("selection");   // Claude Generated (Dec 2026)
+    c.freezeSelection = QStringLiteral("1:3,7");
+    c.holdBonds = QStringLiteral("8-11,1-2");
+    c.holdBondForce = 37.5;
     c.writeTrajectory = true;
     c.fpsLimit = 12;
     c.performanceAnalysis = true;
@@ -152,8 +156,16 @@ int main()
     check(kept.method == odd.method && kept.charge == odd.charge && kept.spin == odd.spin
             && kept.topologyMode == odd.topologyMode && kept.gpu == odd.gpu
             && kept.fpsLimit == odd.fpsLimit && kept.writeTrajectory == odd.writeTrajectory
-            && kept.optKeepParameters == odd.optKeepParameters,
-        "applying a recipe keeps method, charge, spin, topology, GPU and working preferences");
+            && kept.optKeepParameters == odd.optKeepParameters
+            && kept.freezeSelection == odd.freezeSelection && kept.holdBonds == odd.holdBonds,
+        "applying a recipe keeps method, charge, spin, topology, GPU, working preferences and the held atom numbers");
+    // Claude Generated (Dec 2026) - a file written before held bonds existed reads as none held
+    QJsonObject oldFile = simConfigToJson(odd);
+    oldFile.remove(QStringLiteral("holdBonds"));
+    oldFile.remove(QStringLiteral("holdBondForce"));
+    const SimulationConfig fromOld = simConfigFromJson(oldFile);
+    check(fromOld.holdBonds.isEmpty() && fromOld.holdBondForce == 10.0 && fromOld.freezeSelection == odd.freezeSelection,
+        "an older file without holdBonds: no held bond, default spring, held atoms kept");
 
     const QVector<SimulationRecipe> builtIns = recipes::builtIn();
     auto find = [&builtIns](const QString& name) {

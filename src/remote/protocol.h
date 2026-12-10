@@ -24,7 +24,9 @@
 namespace remote {
 
 /// 2 (Dec 2026): frames carry externalWork (flag 8); a version-1 peer is refused at hello.
-constexpr int kProtocolVersion = 2;
+/// 3 (Dec 2026): the config carries held atoms for MD and held bond lengths (holdBonds, holdBondForce); a
+/// version-2 server would drop them silently and run the atoms free, so it is refused at hello.
+constexpr int kProtocolVersion = 3;
 constexpr qint64 kMaxFileBytes = 64LL * 1024 * 1024;      ///< per uploaded file
 constexpr qint64 kMaxSessionBytes = 256LL * 1024 * 1024;  ///< per session
 

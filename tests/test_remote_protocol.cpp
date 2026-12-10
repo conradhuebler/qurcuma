@@ -142,6 +142,15 @@ int main(int argc, char* argv[])
         CHECK(d.optSingleShot && d.steps == 77 && d.thermostat == "andersen" && d.rmsdMtdRefFile == "ref.xyz");
         CHECK(d.mode == SimulationConfig::Mode::GeometryOptimization);
         CHECK(!remote::configFromJson(remote::configToJson(SimulationConfig())).optSingleShot);
+        // Claude Generated (Dec 2026) - held atoms and bond lengths reach the server (protocol 3)
+        SimulationConfig h;
+        h.freezeMode = "selection";
+        h.freezeSelection = "1,5";
+        h.holdBonds = "8-11";
+        h.holdBondForce = 100.0;
+        const SimulationConfig g = remote::configFromJson(remote::configToJson(h));
+        CHECK(g.freezeMode == "selection" && g.freezeSelection == "1,5" && g.holdBonds == "8-11" && g.holdBondForce == 100.0);
+        CHECK(remote::kProtocolVersion == 3);
     }
 
     // file names

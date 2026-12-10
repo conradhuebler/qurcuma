@@ -41,6 +41,16 @@ public:
     virtual void requestPause() = 0;
     virtual void requestResume() = 0;
 
+    /// Claude Generated (Dec 2026) - can the hold of a running run be changed (setHolds)? The remote
+    /// protocol has no message for it, so a remote run takes a new hold only at its next start.
+    virtual bool supportsLiveHolds() const { return false; }
+    /// Replace the held atoms / held bond lengths (zero-based) of the running run; reported by holdsApplied().
+    virtual void setHolds(const QVector<int>& atoms, const QVector<QPair<int, int>>& bonds)
+    {
+        Q_UNUSED(atoms);
+        Q_UNUSED(bonds);
+    }
+
 public slots:
     /// Live controls, same meaning as the SimulationWorker slots of the same name.
     /// @p source names the grab (0 = desktop mouse, 1 / 2 = right / left VR hand); each source holds
@@ -62,6 +72,8 @@ signals:
     void errorOccurred(QString message);
     void runParameters(const QJsonObject& record);
     void paused();
+    /// Claude Generated (Dec 2026) - outcome of setHolds() (ok false: refused, the old hold stays).
+    void holdsApplied(const QString& message, bool ok);
 };
 
 /// Runs a SimulationWorker in a QThread of this process.
@@ -79,6 +91,8 @@ public:
     void requestStop() override;
     void requestPause() override;
     void requestResume() override;
+    bool supportsLiveHolds() const override { return true; }
+    void setHolds(const QVector<int>& atoms, const QVector<QPair<int, int>>& bonds) override;
 
 public slots:
     void injectForce(int source, int atomIndex, QVector3D force, double alpha, int maxShells) override;

@@ -235,6 +235,24 @@ bool MoleculeViewer::eventFilter(QObject* watched, QEvent* event)
                 m_movingSelection = false;
                 m_rubberBanding = false;
                 m_emptyPressPending = false;
+                m_holdPressConsumed = false;
+                // Claude Generated (Dec 2026) - hold gesture, in every mode and during a run (no grab starts):
+                // the atom under the cursor (drawn sphere), else the bond within a few pixels. A gesture on
+                // empty space falls through to the mode's own press handling.
+                if (isHoldGesture(me->modifiers()) && !m_carryActive && m_scene && m_container) {
+                    const float w = m_container->width(), h = m_container->height();
+                    const int atom = m_scene->pickAtomDrawn(m_lastMousePos.x(), m_lastMousePos.y(), w, h);
+                    const QPair<int, int> bond = atom < 0 ? m_scene->pickBond(m_lastMousePos.x(), m_lastMousePos.y(), w, h)
+                                                          : QPair<int, int>(-1, -1);
+                    if (atom >= 0 || bond.first >= 0) {
+                        m_holdPressConsumed = true;
+                        if (atom >= 0)
+                            emit holdAtomToggleRequested(atom);
+                        else
+                            emit holdBondToggleRequested(bond.first, bond.second);
+                        return true;
+                    }
+                }
                 if (editMode() && !m_simulationActive) {
                     // Edit mode: press on a selected/picked atom starts a move; press on
                     // empty space clears selection on release (a plain click) or rotates.
@@ -282,11 +300,20 @@ bool MoleculeViewer::eventFilter(QObject* watched, QEvent* event)
                         m_buildDragStartPos = m_trajectoryAtoms[m_currentFrame][m_buildDragFrom].position;
                     return true;
                 }
-                if (m_simulationActive) {
-                    int picked = pickAtomAtScreenPos(m_lastMousePos);
-                    if (picked >= 0) {
+                {
+                    const int picked = pickAtomAtScreenPos(m_lastMousePos);
+                    if (m_simulationActive && picked >= 0) {
                         m_grabbedAtom = picked;
                         setViewportCursor(Qt::ClosedHandCursor);
+                    } else if (picked < 0 && m_bondEditMode == 0 && m_measurementMode == 0
+                        && (me->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) {
+                        // Claude Generated (Dec 2026) - Ctrl/Shift + drag on empty space = box select, also in
+                        // view mode and while a simulation runs (as in Edit mode); a click without drag
+                        // keeps the selection (release below).
+                        m_rubberBanding = true;
+                        m_rubberStart = m_lastMousePos;
+                        if (m_scene)
+                            m_scene->setRubberBand(QRectF(m_rubberStart, m_rubberStart), true);
                     }
                 }
                 return true;
@@ -316,6 +343,26 @@ bool MoleculeViewer::eventFilter(QObject* watched, QEvent* event)
             auto* me = static_cast<QMouseEvent*>(event);
             if (me->button() == Qt::LeftButton) {
                 m_leftMousePressed = false;
+                if (m_holdPressConsumed) {  // Claude Generated (Dec 2026): the press toggled a hold
+                    m_holdPressConsumed = false;
+                    return true;
+                }
+                if (m_rubberBanding && !editMode()) {
+                    // Claude Generated (Dec 2026) - view-mode box select (Edit mode has its own below).
+                    m_rubberBanding = false;
+                    if (m_scene) {
+                        if (m_leftDragged) {
+                            const QRectF r = QRectF(m_rubberStart, me->position().toPoint()).normalized();
+                            const float w = m_container ? m_container->width() : 1.0f;
+                            const float h = m_container ? m_container->height() : 1.0f;
+                            const QVector<int> hits = m_scene->atomsInScreenRect(r, w, h);
+                            if (!hits.isEmpty())
+                                selectAtoms(hits, /*append=*/true);
+                        }
+                        m_scene->setRubberBand(QRectF(), false);
+                    }
+                    return true;
+                }
                 if (editMode() && !m_simulationActive) {
                     setViewportCursor(Qt::ArrowCursor);
                     if (m_rubberBanding) {
@@ -526,7 +573,9 @@ bool MoleculeViewer::eventFilter(QObject* watched, QEvent* event)
                 }
                 return true;
             }
-            if (editMode() && !m_simulationActive && m_leftMousePressed && m_rubberBanding) {
+            if (m_leftMousePressed && m_holdPressConsumed)
+                return true;  // Claude Generated (Dec 2026): a hold click does not rotate
+            if (m_leftMousePressed && m_rubberBanding) {  // Edit mode and (Dec 2026) view mode
                 m_leftDragged = true;
                 if (m_scene)
                     m_scene->setRubberBand(QRectF(m_rubberStart, pos).normalized(), true);
@@ -652,12 +701,13 @@ bool MoleculeViewer::eventFilter(QObject* watched, QEvent* event)
                 updateFragmentCarry(pos);
                 return true;
             }
+            updateHoldHover(pos, me->modifiers());  // Claude Generated (Dec 2026)
             // No button: hover feedback — highlight the atom under the cursor.
             {
                 const int hov = pickAtomAtScreenPos(pos);
                 if (m_scene)
                     m_scene->setHoverAtom(hov);
-                const Qt::CursorShape shape = (hov >= 0)
+                const Qt::CursorShape shape = (hov >= 0 || m_holdHoverB1 >= 0)  // (Dec 2026) bond under a hold gesture
                     ? Qt::PointingHandCursor
                     : (m_simulationActive ? Qt::SizeAllCursor : Qt::ArrowCursor);
                 setViewportCursor(shape);
@@ -825,6 +875,26 @@ void MoleculeViewer::handleMouseZoom(int delta)
         return;
     const float factor = (delta > 0) ? 0.9f : 1.1f;
     m_scene->setCameraDistance(m_scene->cameraDistance() * factor);
+}
+
+// Claude Generated (Dec 2026) - with Alt held, report what a hold click would hit (MainWindow shows it in
+// the status bar); without Alt, report "nothing" once.
+void MoleculeViewer::updateHoldHover(const QPoint& pos, Qt::KeyboardModifiers mods)
+{
+    int atom = -1;
+    QPair<int, int> bond(-1, -1);
+    if (isHoldGesture(mods) && m_scene && m_container) {
+        const float w = m_container->width(), h = m_container->height();
+        atom = m_scene->pickAtomDrawn(pos.x(), pos.y(), w, h);
+        if (atom < 0)
+            bond = m_scene->pickBond(pos.x(), pos.y(), w, h);
+    }
+    if (atom == m_holdHoverAtom && bond.first == m_holdHoverB1 && bond.second == m_holdHoverB2)
+        return;
+    m_holdHoverAtom = atom;
+    m_holdHoverB1 = bond.first;
+    m_holdHoverB2 = bond.second;
+    emit holdHoverChanged(atom, bond.first, bond.second);
 }
 
 int MoleculeViewer::pickAtomAtScreenPos(const QPoint& screenPos, int excludeIndex) const
@@ -1002,6 +1072,12 @@ void MoleculeViewer::setIsosurfaceStyle(const QColor& a, const QColor& b, float 
 {
     if (m_scene)
         m_scene->setSurfaceStyle(a, b, opacity);
+}
+
+void MoleculeViewer::setHeldMarkers(const QVector<int>& atoms, const QVector<QPair<int, int>>& bonds)
+{
+    if (m_scene)
+        m_scene->setHeld(atoms, bonds);
 }
 
 void MoleculeViewer::setAtomCharges(const QVector<float>& charges)
@@ -2530,6 +2606,11 @@ void MoleculeViewer::setSimulationActive(bool on)
 #endif
     m_grabbedAtom = -1;
     if (m_scene) m_scene->setForceArrows({});
+    // Claude Generated (Dec 2026) - the run's mouse gestures, in view mode (Edit/Build have their own hint)
+    if (m_scene && m_mode == InteractionMode::None)
+        m_scene->setEditHint(on ? tr("Running  ·  drag atom: pull  ·  Ctrl+Alt+click atom/bond: hold/release"
+                                     "  ·  Ctrl/Shift+drag: box")
+                                : QString());
     Qt::CursorShape shape = on ? Qt::SizeAllCursor : Qt::ArrowCursor;
     setViewportCursor(shape);
 }
@@ -2677,7 +2758,8 @@ void MoleculeViewer::setInteractionMode(InteractionMode mode)
         if (m_scene)
             m_scene->setEditHint(tr("Edit  ·  drag: move (Shift = depth)  ·  WASD/QE: rotate"
                                     "  ·  double-click: whole molecule"
-                                    "  ·  Ctrl/Shift+drag: box-select"));
+                                    "  ·  Ctrl/Shift+drag: box-select"
+                                    "  ·  Ctrl+Alt+click: hold atom/bond"));
         break;
     case InteractionMode::Build:
         m_buildSnapshotTimer.invalidate();  // first build edit snapshots immediately
@@ -2786,6 +2868,7 @@ void MoleculeViewer::updateBuildHint()
                                 " distance or keys 1/2/3 set the order"
                                 "  ·  middle-click: attach  ·  right-click: delete"
                                 "  ·  Ctrl/Space+drag: rotate"
+                                "  ·  Ctrl+Alt+click: hold atom/bond"
                                 "  ·  H C N O S P F L(Cl) R(Br): element")
                                  .arg(m_buildElement));
 }

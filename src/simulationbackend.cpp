@@ -49,6 +49,7 @@ void LocalBackend::start(bool singleStep)
     connect(w, &SimulationWorker::errorOccurred, this, &SimulationBackend::errorOccurred);
     connect(w, &SimulationWorker::runParameters, this, &SimulationBackend::runParameters);
     connect(w, &SimulationWorker::paused, this, &SimulationBackend::paused);
+    connect(w, &SimulationWorker::holdsApplied, this, &SimulationBackend::holdsApplied);  // (Dec 2026)
 
     // Single-shot step: QThread::started -> stepOnce() (not run()).
     if (singleStep)
@@ -64,6 +65,13 @@ void LocalBackend::start(bool singleStep)
 void LocalBackend::requestStop() { if (m_worker) m_worker->requestStop(); }
 void LocalBackend::requestPause() { if (m_worker) m_worker->requestPause(); }
 void LocalBackend::requestResume() { if (m_worker) m_worker->requestResume(); }
+// Claude Generated (Dec 2026) - direct call: SimulationWorker::setHolds only stores the lists under a mutex,
+// which an optimisation (busy inside Optimize(), no event loop) can see at its next iteration.
+void LocalBackend::setHolds(const QVector<int>& atoms, const QVector<QPair<int, int>>& bonds)
+{
+    if (m_worker)
+        m_worker->setHolds(atoms, bonds);
+}
 
 // The live controls are queued into the worker thread, as the direct connections were.
 void LocalBackend::injectForce(int source, int atomIndex, QVector3D force, double alpha, int maxShells)

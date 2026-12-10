@@ -709,6 +709,13 @@ add_executable(test_bonddetect tests/test_bonddetect.cpp)
 target_link_libraries(test_bonddetect PRIVATE Qt6::Core Qt6::Gui)
 target_include_directories(test_bonddetect PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+# Bond hit testing on projected segments and the hold toggles (src/holdpick.h) - Claude Generated (Dec 2026).
+add_executable(test_holdpick tests/test_holdpick.cpp)
+target_link_libraries(test_holdpick PRIVATE Qt6::Core)
+target_include_directories(test_holdpick PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+add_test(NAME holdpick COMMAND test_holdpick)
+set_tests_properties(holdpick PROPERTIES LABELS qurcuma)
+
 add_executable(test_looks tests/test_looks.cpp)
 target_link_libraries(test_looks PRIVATE
 Qt6::Core

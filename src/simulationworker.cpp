@@ -5,6 +5,7 @@
 #include "simulationworker.h"
 #include "blasthreads.h"  // Claude Generated 2026 - OpenMP team size of the calculating thread
 #include "methodcatalog.h"  // Claude Generated 2026 - threads (Auto) and the native QM rows
+#include "holdset.h"        // Claude Generated (Dec 2026) - held atoms and held bond lengths
 
 #include "external/json.hpp"
 #include <src/core/parameter_registry.h>
@@ -267,6 +268,11 @@ json buildSimplemdParams(const SimulationConfig& cfg, bool singleStep, int threa
     p["rattle_tol_12"] = cfg.rattleTol12;
     p["rattle_tol_13"] = cfg.rattleTol13;
     p["rattle_max_iterations"] = cfg.rattleMaxIter;
+    // Claude Generated (Dec 2026) - held atoms (infinite mass) and held bond lengths (RATTLE), only when set.
+    if (!holdset::atomSpec(cfg).isEmpty())
+        p["hold_atoms"] = holdset::atomSpec(cfg).toStdString();
+    if (!cfg.holdBonds.trimmed().isEmpty())
+        p["hold_bonds"] = cfg.holdBonds.trimmed().toStdString();
     p["hmass"] = cfg.hmass;
     p["thermostat"] = cfg.thermostat.toStdString();
     p["coupling"] = cfg.thermostatCoupling;
@@ -358,6 +364,12 @@ json buildOptConfig(const SimulationConfig& cfg, bool singleStep)
     c["max_energy_rise"] = 1.0e12;
     if (singleStep)
         c["single_step_mode"] = true;  // break after one iteration
+    // Claude Generated (Dec 2026) - held bond lengths as stiff harmonic springs at the start length
+    // (curcuma OptimizerDriver hold_bonds); held atoms go in as per-atom constraints (frozenAtomMask).
+    if (!cfg.holdBonds.trimmed().isEmpty()) {
+        c["hold_bonds"] = cfg.holdBonds.trimmed().toStdString();
+        c["hold_bond_force"] = cfg.holdBondForce;
+    }
     return c;
 }
 }  // namespace
@@ -386,6 +398,8 @@ QStringList SimulationWorker::handSimplemdKeys()
     all.tempRamp = true;
     all.tempSchedule = QStringLiteral("300:steps:1");
     all.tempRegions.push_back(TempRegion{});
+    all.freezeMode = QStringLiteral("heavy");
+    all.holdBonds = QStringLiteral("1-2");
     return handSimplemdParams(all).keys();
 }
 
@@ -405,11 +419,43 @@ int SimulationWorker::threadCount() const
     return methodcatalog::resolvedThreadsHere(m_config.threads, m_config.method, m_initialAtoms.size());
 }
 
+// Claude Generated (Dec 2026) - why a hold cannot run on these atoms ("" = it can).
+QString SimulationWorker::holdRefusal(const SimulationConfig& cfg, const QVector<MolAtom>& atoms)
+{
+    if (cfg.mode != SimulationConfig::Mode::MolecularDynamics && cfg.mode != SimulationConfig::Mode::GeometryOptimization)
+        return QString();
+    QString error;
+    const QVector<int> held = holdset::heldAtoms(cfg, atoms, &error);
+    if (!error.isEmpty())
+        return tr("Hold atoms: %1").arg(error);
+    if (!held.isEmpty() && held.size() == atoms.size())
+        return tr("Hold atoms: every atom is held, nothing can move.");
+    holdset::heldBonds(cfg.holdBonds, atoms.size(), &error);
+    if (!error.isEmpty())
+        return tr("Hold bond lengths: %1").arg(error);
+    if (cfg.mode == SimulationConfig::Mode::MolecularDynamics && !cfg.holdBonds.trimmed().isEmpty()
+        && cfg.method == QLatin1String("gfnff") && cfg.topologyMode == QLatin1String("react"))
+        return tr("Held bond lengths are RATTLE constraints fixed at the start, while the reactive GFN-FF "
+                  "topology changes bonds during the run. Use the topology mode Auto or Constant, or release "
+                  "the bonds.");
+    // ANCOpt caps the eigenvalues of its model Hessian (as xtb does): a spring stiffer than about 10 Eh/A^2 makes
+    // its first step overshoot and curcuma's energy-rise guard ends the run at the start (measured, k = 100).
+    if (cfg.mode == SimulationConfig::Mode::GeometryOptimization && !cfg.holdBonds.trimmed().isEmpty()
+        && cfg.optimizer == QLatin1String("ancopt") && cfg.holdBondForce > 10.0)
+        return tr("ANCOpt cannot follow a held bond spring stiffer than 10 Eh/Å² (its first step overshoots and the "
+                  "run stops at the start). Choose the spring Stiff (10 Eh/Å²) or the solver L-BFGS++.");
+    return QString();
+}
+
 // Claude Generated 2026 - a task curcuma would refuse (a meta-GGA with unpaired electrons, a method
 // without gradient) is named before anything is built; true when the run was refused.
 bool SimulationWorker::refuseEarly()
 {
-    const QString why = methodcatalog::refusal(m_config.method, m_config.mode, m_config.spin);
+    QString why = methodcatalog::refusal(m_config.method, m_config.mode, m_config.spin);
+    // Claude Generated (Dec 2026) - a hold that does not fit the structure, or held bonds with a bond
+    // topology that changes during the run, is named here instead of failing inside curcuma.
+    if (why.isEmpty())
+        why = holdRefusal(m_config, m_initialAtoms);
     if (why.isEmpty())
         return false;
     emit errorOccurred(why);
@@ -546,6 +592,51 @@ void SimulationWorker::setExternalPotentials(QJsonArray potentials)
     QMutexLocker lock(&m_potentialMutex);
     m_pendingPotentials = std::move(potentials);
     m_pendingPotentialsValid = true;
+}
+
+// Claude Generated (Dec 2026) - live hold change (see the header).
+void SimulationWorker::setHolds(QVector<int> atoms, QVector<QPair<int, int>> bonds)
+{
+    QMutexLocker lock(&m_holdMutex);
+    m_pendingHeldAtoms = std::move(atoms);
+    m_pendingHeldBonds = std::move(bonds);
+    m_holdChangePending.storeRelaxed(1);
+}
+
+QString SimulationWorker::holdReport(int atoms, int bonds) const
+{
+    if (atoms == 0 && bonds == 0)
+        return tr("Hold released in the running %1")
+            .arg(m_config.mode == SimulationConfig::Mode::MolecularDynamics ? tr("MD") : tr("optimisation"));
+    return tr("Now holding %n atom(s)", nullptr, atoms) + tr(" and %n bond length(s)", nullptr, bonds);
+}
+
+void SimulationWorker::applyPendingHoldsMD()
+{
+    if (!m_md || !m_holdChangePending.loadRelaxed())
+        return;
+    QVector<int> atoms;
+    QVector<QPair<int, int>> bonds;
+    {
+        QMutexLocker lock(&m_holdMutex);
+        atoms = m_pendingHeldAtoms;
+        bonds = m_pendingHeldBonds;
+        m_holdChangePending.storeRelaxed(0);
+    }
+    std::vector<std::pair<int, int>> pairs;
+    for (const auto& p : bonds)
+        pairs.emplace_back(p.first, p.second);
+    std::string error;
+    if (!m_md->changeHolds(std::vector<int>(atoms.begin(), atoms.end()), pairs, &error)) {
+        emit holdsApplied(tr("Hold not changed: %1").arg(QString::fromStdString(error)), false);
+        return;
+    }
+    const double removed = m_md->lastHoldChangeEkin() * CurcumaUnit::Energy::HARTREE_TO_KJMOL;
+    emit holdsApplied(holdReport(atoms.size(), bonds.size())
+            + tr(" (live: %1 degrees of freedom, %2 kJ/mol kinetic energy removed).")
+                  .arg(m_md->degreesOfFreedom())
+                  .arg(removed, 0, 'f', 2),
+        true);
 }
 
 void SimulationWorker::setTargetTemperature(double temperature)
@@ -1005,12 +1096,14 @@ void SimulationWorker::performMDStep()
         return;
     }
     if (m_pauseRequested.loadRelaxed()) {
+        applyPendingHoldsMD();  // Claude Generated (Dec 2026): a hold set while paused applies at once
         if (m_mdTimer)
             m_mdTimer->start(m_mdIntervalMs);  // poll again; observes resume automatically
         return;
     }
 
     m_mdPace.start();
+    applyPendingHoldsMD();  // Claude Generated (Dec 2026)
     QElapsedTimer stepClock;
     stepClock.start();
 
@@ -1230,8 +1323,8 @@ void SimulationWorker::runOptimization()
                 if (m_stopRequested.loadRelaxed())
                     return false;
                 while (m_pauseRequested.loadRelaxed()) {
-                    if (m_stopRequested.loadRelaxed())
-                        return false;
+                    if (m_stopRequested.loadRelaxed() || m_holdChangePending.loadRelaxed())
+                        return false;  // (Dec 2026) a hold change ends this cycle; the loop applies it
                     QThread::msleep(50);
                 }
                 int effectiveFps = m_config.fpsLimit > 0 ? m_config.fpsLimit : 60;
@@ -1253,6 +1346,10 @@ void SimulationWorker::runOptimization()
                 // Pump the worker thread's posted events here so the read below sees
                 // the latest grab force. Without this, interactive Opt never reacts.
                 QCoreApplication::processEvents();
+                // Claude Generated (Dec 2026) - a live hold change ends this Optimize(); the keep-alive loop
+                // applies it (setConstraints/setHeldBonds) and restarts from the geometry reached.
+                if (m_holdChangePending.loadRelaxed())
+                    return false;
 
                 // Claude Generated 2026 - Re-apply the currently held mouse-grab force
                 // every iteration so the optimizer reacts live while the user holds an
@@ -1292,7 +1389,42 @@ void SimulationWorker::runOptimization()
             // only move atoms (no GFN-FF rebuild from the distorted geometry).
             // Off: rebuild the FF each cycle (adaptive topology, slower, can crash
             // on large distortions). Cycle 0 already did the full init above.
-            if (cycle > 0) {
+            // Claude Generated (Dec 2026) - live hold change: held atoms as the per-atom constraint mask,
+            // held bonds as springs (a bond held before keeps its first target, a new one starts at its
+            // current length); the restart below makes the solver see both.
+            bool holdChanged = false;
+            if (m_holdChangePending.loadRelaxed()) {
+                QVector<int> heldAtoms;
+                QVector<QPair<int, int>> heldBonds;
+                {
+                    QMutexLocker lock(&m_holdMutex);
+                    heldAtoms = m_pendingHeldAtoms;
+                    heldBonds = m_pendingHeldBonds;
+                    m_holdChangePending.storeRelaxed(0);
+                }
+                std::vector<std::pair<int, int>> pairs;
+                for (const auto& p : heldBonds)
+                    pairs.emplace_back(p.first, p.second);
+                std::string error;
+                std::vector<int> mask;
+                if (!heldAtoms.isEmpty()) {
+                    mask.assign(m_initialAtoms.size(), 1);
+                    for (int a : heldAtoms)
+                        if (a >= 0 && a < m_initialAtoms.size())
+                            mask[a] = 0;
+                }
+                if (optimizer->setHeldBonds(pairs, current, &error)) {
+                    optimizer->setConstraints(mask);
+                    holdChanged = true;
+                    emit holdsApplied(holdReport(heldAtoms.size(), heldBonds.size())
+                            + tr(" (live: the optimisation restarted from the current geometry; held bonds are "
+                                 "springs, k = %1 Eh/Å²).").arg(m_config.holdBondForce),
+                        true);
+                } else {
+                    emit holdsApplied(tr("Hold not changed: %1").arg(QString::fromStdString(error)), false);
+                }
+            }
+            if (cycle > 0 || holdChanged) {
                 const bool ok = m_config.optKeepParameters
                     ? optimizer->ReinitializeKeepCalculator(current)
                     : optimizer->InitializeOptimization(current);
@@ -1338,7 +1470,7 @@ void SimulationWorker::runOptimization()
             // the worker waits, with the optimiser state kept, until a force is held (a grab) or Stop,
             // and only then starts the next cycle from the dragged geometry.
             if (methodcatalog::isAbInitio(m_config.method) && result.iterations_performed < 2) {
-                while (!m_stopRequested.loadRelaxed()
+                while (!m_stopRequested.loadRelaxed() && !m_holdChangePending.loadRelaxed()
                        && currentInjectedForces(m_initialAtoms.size()).size() == 0) {
                     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);  // delivers the queued grab calls
                     QThread::msleep(50);

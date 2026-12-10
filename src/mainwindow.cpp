@@ -6,7 +6,10 @@
 #ifdef USE_SFTP
 #include "docks/remotebrowserpanel.h"  // Claude Generated 2026 - Remote segment of the Project dock
 #endif
-#include "simulationcontrolwidget.h"  // Claude Generated - Interactive Simulation Integration
+#include "simulationcontrolwidget.h"
+#include "holdset.h"   // Claude Generated (Dec 2026)
+#include "holdpick.h"  // Claude Generated (Dec 2026) - hold toggles
+#include "simulationbackend.h"
 #include "snapshotswidget.h"  // Claude Generated 2026 - Snapshot history foundation
 // Claude Generated 2026 - WP T4: lesson widgets/model/dialog moved into LessonController.
 // Claude Generated 2026 - Phase 6: SimulationDialog removed; the dock widget is the sole sim UI.
@@ -1842,6 +1845,30 @@ void MainWindow::createMenus()
                 stopAction->setEnabled(running);
             });
 
+    // Claude Generated (Dec 2026) - held atoms and held bond lengths from the viewer selection. They edit
+    // the Calculation panel (What ▸ Advanced ▸ Hold atoms and bonds); a running local MD/Opt takes them live.
+    simulationMenu->addSeparator();
+    m_holdAtomsAction = simulationMenu->addAction(tr("&Hold Selected Atoms"));
+    m_holdAtomsAction->setToolTip(tr("Keep the selected atoms in place in MD and optimisation, also in a running one "
+                                     "(MD: zero velocity, no thermostat; Opt: gradient zeroed). "
+                                     "Ctrl+Alt+click on an atom toggles it."));
+    connect(m_holdAtomsAction, &QAction::triggered, this, [this] { changeHeldAtoms(true); });
+    m_releaseAtomsAction = simulationMenu->addAction(tr("&Release Held Atoms"));
+    m_releaseAtomsAction->setToolTip(tr("Release the selected held atoms, or all held atoms when none is selected."));
+    connect(m_releaseAtomsAction, &QAction::triggered, this, [this] { changeHeldAtoms(false); });
+    m_holdBondAction = simulationMenu->addAction(tr("Hold &Bond Length"));
+    m_holdBondAction->setToolTip(tr("Hold the distance of two selected atoms (or of every bond among the selected "
+                                    "atoms) at its current value: exact in MD (RATTLE), a stiff spring in an optimisation. "
+                                    "Ctrl+Alt+click on a bond toggles it."));
+    connect(m_holdBondAction, &QAction::triggered, this, [this] { changeHeldBonds(true); });
+    m_releaseBondAction = simulationMenu->addAction(tr("Release Bond &Lengths"));
+    m_releaseBondAction->setToolTip(tr("Release the held bond lengths among the selected atoms, or all when none is selected."));
+    connect(m_releaseBondAction, &QAction::triggered, this, [this] { changeHeldBonds(false); });
+    if (m_simulationControlWidget)
+        connect(m_simulationControlWidget, &SimulationControlWidget::simulationRunningChanged, this,
+            [this](bool) { updateHoldActions(); });
+    updateHoldActions();
+
 #ifdef QURCUMA_HAS_XR
     // Claude Generated 2026 - Headset panels: simulation buttons and file browser act through the
     // same paths as the menus above; the thermostat target is mirrored to the panel.
@@ -3548,6 +3575,16 @@ void MainWindow::showViewportContextMenu(const QPoint& globalPos, int atomIndex)
         menu.addSeparator();
         menu.addAction(m_deselectAction);  // also clears measurement marks
         menu.addAction(m_quickPhotoAction);
+    }
+    // Claude Generated (Dec 2026) - hold the selection in place / hold a bond length (shared actions of
+    // the Simulation menu, so they are in the command palette too); shown when one of them applies.
+    updateHoldActions();
+    const QList<QAction*> holdActions = { m_holdAtomsAction, m_releaseAtomsAction, m_holdBondAction, m_releaseBondAction };
+    if (std::any_of(holdActions.begin(), holdActions.end(), [](QAction* a) { return a && a->isEnabled(); })) {
+        menu.addSeparator();
+        for (QAction* a : holdActions)
+            if (a && a->isEnabled())
+                menu.addAction(a);
     }
     menu.exec(globalPos);
 }
@@ -5587,6 +5624,17 @@ void MainWindow::createDockWidgets()
         this, &MainWindow::wireSimulationWorker);
     connect(m_simulationControlWidget, &SimulationControlWidget::configChanged,
         this, &MainWindow::onSimulationConfigChanged);
+    // Claude Generated (Dec 2026) - a hold set by atom number was released (atom count changed)
+    connect(m_simulationControlWidget, &SimulationControlWidget::holdDropped, this, [this](const QString& text) {
+        statusBar()->showMessage(text, 8000);
+        if (m_outputViewDock)
+            m_outputViewDock->appendOutput(text);
+    });
+    connect(m_moleculeView, &MoleculeViewer::selectionChanged, this, [this] { updateHoldActions(); });
+    // Claude Generated (Dec 2026) - Ctrl+Alt+click toggles holding an atom / a bond length (live during a run)
+    connect(m_moleculeView, &MoleculeViewer::holdAtomToggleRequested, this, &MainWindow::toggleHeldAtom);
+    connect(m_moleculeView, &MoleculeViewer::holdBondToggleRequested, this, &MainWindow::toggleHeldBond);
+    connect(m_moleculeView, &MoleculeViewer::holdHoverChanged, this, &MainWindow::showHoldHover);
     // Claude Generated 2026 - Reactive GFN-FF events: mirror each line into the
     // Output dock and, when the dock's checkbox is set, snapshot the event frame.
     // The dock emits this from its own frameReady slot, which is connected AFTER
@@ -5975,9 +6023,251 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event)
 // Claude Generated - Interactive Simulation Integration
 
 // Claude Generated - Keep shared config in sync when dock widget controls change
+// Claude Generated (Dec 2026) - held atoms/bonds of the panel config as markers in the scene (MD/Opt only).
+void MainWindow::updateHeldMarkers(const SimulationConfig& cfg)
+{
+    if (!m_moleculeView || !m_simulationControlWidget)
+        return;
+    const bool dynamic = cfg.mode == SimulationConfig::Mode::MolecularDynamics
+        || cfg.mode == SimulationConfig::Mode::GeometryOptimization;
+    const QVector<MolAtom>& atoms = m_simulationControlWidget->currentAtoms();
+    if (!dynamic || atoms.isEmpty()) {
+        m_moleculeView->setHeldMarkers({}, {});
+        return;
+    }
+    m_moleculeView->setHeldMarkers(holdset::heldAtoms(cfg, atoms), holdset::heldBonds(cfg.holdBonds, atoms.size()));
+}
+
+void MainWindow::updateHoldActions()
+{
+    if (!m_holdAtomsAction || !m_simulationControlWidget || !m_moleculeView)
+        return;
+    // (Dec 2026) also during a run: a local MD/Opt takes the change live, a remote one at its next start
+    const QVector<int> sel = m_moleculeView->getSelectedAtoms();
+    const SimulationConfig cfg = m_simulationControlWidget->currentConfig();
+    const QVector<MolAtom>& atoms = m_simulationControlWidget->currentAtoms();
+    m_holdAtomsAction->setEnabled(!sel.isEmpty());
+    m_releaseAtomsAction->setEnabled(!holdset::heldAtoms(cfg, atoms).isEmpty());
+    m_holdBondAction->setEnabled(sel.size() >= 2);
+    m_releaseBondAction->setEnabled(!holdset::heldBonds(cfg.holdBonds, atoms.size()).isEmpty());
+}
+
+void MainWindow::changeHeldAtoms(bool hold)
+{
+    if (!m_simulationControlWidget || !m_moleculeView)
+        return;
+    SimulationConfig cfg = m_simulationControlWidget->currentConfig();
+    const QVector<MolAtom>& atoms = m_simulationControlWidget->currentAtoms();
+    QVector<int> held = holdset::heldAtoms(cfg, atoms);
+    const QVector<int> sel = m_moleculeView->getSelectedAtoms();
+    if (hold) {
+        for (int a : sel)
+            if (a >= 0 && a < atoms.size() && !held.contains(a))
+                held.append(a);
+    } else if (sel.isEmpty()) {
+        held.clear();
+    } else {
+        held.erase(std::remove_if(held.begin(), held.end(), [&sel](int a) { return sel.contains(a); }), held.end());
+    }
+    if (!held.isEmpty() && held.size() == atoms.size()) {
+        statusBar()->showMessage(tr("Every atom would be held; nothing could move."), 5000);
+        return;
+    }
+    holdset::setHeldAtoms(cfg, held);
+    applyHoldConfig(cfg, held.isEmpty() ? tr("No atom is held.") : tr("%n atom(s) held.", nullptr, int(held.size())));
+}
+
+void MainWindow::changeHeldBonds(bool hold)
+{
+    if (!m_simulationControlWidget || !m_moleculeView)
+        return;
+    SimulationConfig cfg = m_simulationControlWidget->currentConfig();
+    const QVector<MolAtom>& atoms = m_simulationControlWidget->currentAtoms();
+    QVector<QPair<int, int>> pairs = holdset::heldBonds(cfg.holdBonds, atoms.size());
+    const QVector<int> sel = m_moleculeView->getSelectedAtoms();
+    auto same = [](const QPair<int, int>& p, int a, int b) {
+        return (p.first == a && p.second == b) || (p.first == b && p.second == a);
+    };
+    if (hold) {
+        // Two selected atoms: their distance (bonded or not); more: every drawn bond among them.
+        QVector<QPair<int, int>> wanted;
+        if (sel.size() == 2)
+            wanted.append({ std::max(sel[0], sel[1]), std::min(sel[0], sel[1]) });
+        else
+            for (const MolBond& b : m_simulationControlWidget->currentBonds())
+                if (sel.contains(b.atom1) && sel.contains(b.atom2))
+                    wanted.append({ std::max(b.atom1, b.atom2), std::min(b.atom1, b.atom2) });
+        int added = 0;
+        for (const auto& w : wanted) {
+            if (w.first < 0 || w.first >= atoms.size() || w.first == w.second)
+                continue;
+            if (std::none_of(pairs.begin(), pairs.end(), [&](const QPair<int, int>& p) { return same(p, w.first, w.second); })) {
+                pairs.append(w);
+                ++added;
+            }
+        }
+        if (added == 0) {
+            statusBar()->showMessage(tr("No new bond: select two atoms, or atoms with bonds between them."), 5000);
+            return;
+        }
+    } else if (sel.isEmpty()) {
+        pairs.clear();
+    } else {
+        pairs.erase(std::remove_if(pairs.begin(), pairs.end(), [&sel](const QPair<int, int>& p) {
+            return sel.contains(p.first) && sel.contains(p.second);
+        }), pairs.end());
+    }
+    cfg.holdBonds = holdset::formatBonds(pairs);
+    applyHoldConfig(cfg, pairs.isEmpty() ? tr("No bond length is held.")
+                                         : tr("%n bond length(s) held (MD: exact; optimisation: stiff spring).", nullptr,
+                                               int(pairs.size())));
+}
+
+// Claude Generated (Dec 2026) - one place where a changed hold goes: refusal check, the Calculation panel
+// (markers follow through configChanged), and the running run. A local MD/Opt takes it live
+// (SimulationWorker::setHolds; the worker's report follows in the status bar), a remote one at its next start.
+bool MainWindow::applyHoldConfig(const SimulationConfig& cfg, const QString& what)
+{
+    const QVector<MolAtom>& atoms = m_simulationControlWidget->currentAtoms();
+    const QString why = SimulationWorker::holdRefusal(cfg, atoms);
+    if (!why.isEmpty()) {
+        statusBar()->showMessage(why, 8000);
+        return false;
+    }
+    // the push happens here at once; the baseline keeps onSimulationConfigChanged from pushing it again
+    m_lastHoldSpec = holdset::atomSpec(cfg) + QLatin1Char('|') + cfg.holdBonds.trimmed();
+    if (m_holdPushTimer)
+        m_holdPushTimer->stop();
+    m_simulationControlWidget->applyConfig(cfg);
+    SimulationBackend* backend = m_simulationControlWidget->backend();
+    const bool dynamic = cfg.mode == SimulationConfig::Mode::MolecularDynamics
+        || cfg.mode == SimulationConfig::Mode::GeometryOptimization;
+    QString when;
+    if (backend && backend->supportsLiveHolds()) {
+        pushHoldsLive(cfg);
+        when = tr("Applying to the running calculation …");
+    } else if (backend) {
+        when = tr("The remote run keeps its hold; the new one applies at the next start.");
+    } else {
+        when = dynamic ? tr("Applies to the next MD or optimisation.")
+                       : tr("Holds act in MD and optimisation (choose the task in the Calculation panel).");
+    }
+    m_holdHoverText.clear();
+    statusBar()->showMessage(what + QLatin1Char(' ') + when, 8000);
+    return true;
+}
+
+// Claude Generated (Dec 2026) - hand the hold of @p cfg to the running local run (no-op otherwise).
+bool MainWindow::pushHoldsLive(const SimulationConfig& cfg)
+{
+    SimulationBackend* backend = m_simulationControlWidget ? m_simulationControlWidget->backend() : nullptr;
+    if (!backend || !backend->supportsLiveHolds())
+        return false;
+    const QVector<MolAtom>& atoms = m_simulationControlWidget->currentAtoms();
+    backend->setHolds(holdset::heldAtoms(cfg, atoms), holdset::heldBonds(cfg.holdBonds, atoms.size()));
+    return true;
+}
+
+void MainWindow::toggleHeldAtom(int atom)
+{
+    if (!m_simulationControlWidget)
+        return;
+    SimulationConfig cfg = m_simulationControlWidget->currentConfig();
+    const QVector<MolAtom>& atoms = m_simulationControlWidget->currentAtoms();
+    if (atom < 0 || atom >= atoms.size())
+        return;
+    QVector<int> held = holdset::heldAtoms(cfg, atoms);
+    const bool now = holdpick::toggleAtom(held, atom);
+    if (!held.isEmpty() && held.size() == atoms.size()) {
+        statusBar()->showMessage(tr("Every atom would be held; nothing could move."), 5000);
+        return;
+    }
+    holdset::setHeldAtoms(cfg, held);
+    const QString name = QStringLiteral("%1%2").arg(atoms[atom].element).arg(atom + 1);
+    applyHoldConfig(cfg, now ? tr("Atom %1 held in place.").arg(name) : tr("Atom %1 released.").arg(name));
+}
+
+void MainWindow::toggleHeldBond(int atom1, int atom2)
+{
+    if (!m_simulationControlWidget)
+        return;
+    SimulationConfig cfg = m_simulationControlWidget->currentConfig();
+    const QVector<MolAtom>& atoms = m_simulationControlWidget->currentAtoms();
+    if (atom1 < 0 || atom2 < 0 || atom1 >= atoms.size() || atom2 >= atoms.size())
+        return;
+    QVector<QPair<int, int>> pairs = holdset::heldBonds(cfg.holdBonds, atoms.size());
+    const bool now = holdpick::toggleBond(pairs, atom1, atom2);
+    cfg.holdBonds = holdset::formatBonds(pairs);
+    const QString name = QStringLiteral("%1%2–%3%4")
+                             .arg(atoms[std::min(atom1, atom2)].element).arg(std::min(atom1, atom2) + 1)
+                             .arg(atoms[std::max(atom1, atom2)].element).arg(std::max(atom1, atom2) + 1);
+    applyHoldConfig(cfg, now ? tr("Bond length %1 held at its current value.").arg(name)
+                             : tr("Bond length %1 released.").arg(name));
+}
+
+void MainWindow::showHoldHover(int atom, int bondAtom1, int bondAtom2)
+{
+    if (!m_simulationControlWidget || !m_moleculeView)
+        return;
+    const SimulationConfig cfg = m_simulationControlWidget->currentConfig();
+    const QVector<MolAtom>& atoms = m_simulationControlWidget->currentAtoms();
+    const QVector<MoleculeViewer::Atom> shown = m_moleculeView->getCurrentFrameAtoms();
+    QString text;
+    if (atom >= 0 && atom < atoms.size()) {
+        const bool held = holdset::heldAtoms(cfg, atoms).contains(atom);
+        text = tr("Atom %1%2: Ctrl+Alt+click to %3.").arg(atoms[atom].element).arg(atom + 1)
+                   .arg(held ? tr("release it") : tr("hold it in place"));
+    } else if (bondAtom1 >= 0 && bondAtom2 >= 0 && bondAtom1 < atoms.size() && bondAtom2 < atoms.size()) {
+        const int i = std::min(bondAtom1, bondAtom2), j = std::max(bondAtom1, bondAtom2);
+        QVector<QPair<int, int>> pairs = holdset::heldBonds(cfg.holdBonds, atoms.size());
+        const bool held = !holdpick::toggleBond(pairs, i, j);  // toggling a copy tells whether it was held
+        const double d = (i < shown.size() && j < shown.size()) ? (shown[i].position - shown[j].position).length() : 0.0;
+        text = tr("Bond %1%2–%3%4, %5 Å: Ctrl+Alt+click to %6.")
+                   .arg(atoms[i].element).arg(i + 1).arg(atoms[j].element).arg(j + 1).arg(d, 0, 'f', 3)
+                   .arg(held ? tr("release its length") : tr("hold its length"));
+    }
+    if (!text.isEmpty()) {
+        m_holdHoverText = text;
+        statusBar()->showMessage(text);
+    } else if (!m_holdHoverText.isEmpty()) {
+        if (statusBar()->currentMessage() == m_holdHoverText)
+            statusBar()->clearMessage();
+        m_holdHoverText.clear();
+    }
+}
+
 void MainWindow::onSimulationConfigChanged(SimulationConfig cfg)
 {
     m_simulationConfig = cfg;
+    updateHeldMarkers(cfg);   // Claude Generated (Dec 2026)
+    updateHoldActions();
+    // Claude Generated (Dec 2026) - a hold edited in the panel during a run goes live after a short pause in
+    // typing (the selection field reports every keystroke; "1" on the way to "12" must not hold atom 1).
+    {
+        const QString spec = holdset::atomSpec(cfg) + QLatin1Char('|') + cfg.holdBonds.trimmed();
+        if (spec != m_lastHoldSpec) {
+            m_lastHoldSpec = spec;
+            SimulationBackend* backend = m_simulationControlWidget ? m_simulationControlWidget->backend() : nullptr;
+            if (backend) {
+                if (!m_holdPushTimer) {
+                    m_holdPushTimer = new QTimer(this);
+                    m_holdPushTimer->setSingleShot(true);
+                    m_holdPushTimer->setInterval(700);
+                    connect(m_holdPushTimer, &QTimer::timeout, this, [this] {
+                        if (!m_simulationControlWidget)
+                            return;
+                        const SimulationConfig now = m_simulationControlWidget->currentConfig();
+                        const QString why = SimulationWorker::holdRefusal(now, m_simulationControlWidget->currentAtoms());
+                        if (!why.isEmpty())
+                            statusBar()->showMessage(why, 8000);
+                        else if (!pushHoldsLive(now) && m_simulationControlWidget->backend())
+                            statusBar()->showMessage(tr("The remote run keeps its hold; the new one applies at the next start."), 8000);
+                    });
+                }
+                m_holdPushTimer->start();
+            }
+        }
+    }
 
     // Claude Generated 2026 - Forward the confinement-wall config to the viewer
     // so the box wireframe is drawn live (auto-show when enabled) as the operator
@@ -6194,6 +6484,12 @@ void MainWindow::wireSimulationWorker(SimulationBackend* worker)
 
     // Claude Generated 2026 - UX stage 6 S4: every run reports the parameters that differ
     // from curcuma's defaults; they go to the Output panel and to the run log.
+    // Claude Generated (Dec 2026) - result of a live hold change (status bar and Output panel)
+    connect(worker, &SimulationBackend::holdsApplied, this, [this](const QString& message, bool ok) {
+        statusBar()->showMessage(message, ok ? 8000 : 12000);
+        if (m_outputViewDock)
+            m_outputViewDock->appendOutput(message);
+    });
     connect(worker, &SimulationBackend::runParameters, this, [this](const QJsonObject& record) {
         if (m_outputViewDock)
             m_outputViewDock->appendOutput(runlog::summary(record));

@@ -75,6 +75,8 @@ QJsonObject simConfigToJson(const SimulationConfig& cfg)
     o["optKeepParameters"] = cfg.optKeepParameters;
     o["freezeMode"] = cfg.freezeMode;
     o["freezeSelection"] = cfg.freezeSelection;
+    o["holdBonds"] = cfg.holdBonds;            // Claude Generated (Dec 2026)
+    o["holdBondForce"] = cfg.holdBondForce;
     o["writeTrajectory"] = cfg.writeTrajectory;
     o["fpsLimit"] = cfg.fpsLimit;
     o["threads"] = cfg.threads;   // Claude Generated 2026 - 0 = Auto; an old file without it reads Auto
@@ -167,6 +169,9 @@ SimulationConfig simConfigFromJson(const QJsonObject& o)
     cfg.optKeepParameters = o.value("optKeepParameters").toBool(cfg.optKeepParameters);
     cfg.freezeMode = o.value("freezeMode").toString(cfg.freezeMode);
     cfg.freezeSelection = o.value("freezeSelection").toString(cfg.freezeSelection);
+    // Claude Generated (Dec 2026) - absent in older files: no held bonds, default stiffness.
+    cfg.holdBonds = o.value("holdBonds").toString(cfg.holdBonds);
+    cfg.holdBondForce = o.value("holdBondForce").toDouble(cfg.holdBondForce);
     cfg.writeTrajectory = o.value("writeTrajectory").toBool(cfg.writeTrajectory);
     cfg.fpsLimit = o.value("fpsLimit").toInt(cfg.fpsLimit);
     cfg.threads = qMax(0, o.value("threads").toInt(cfg.threads));

@@ -15,6 +15,8 @@ Open code tasks only, at most 3 lines each. Feature wishes: `docs/ROADMAP.md`. P
 - Periodic container (`wallPotential` pbc) is a stopgap: no minimum image in the non-bonded terms, occupied target is reflected elastically. Curcuma side: `external/curcuma/docs/WP-PERIODIC-NONBONDED.md`.
 - Lessons: result/target fields reserved in the schema, not implemented; no barostat, "pressure" is wall volume only.
 
+- Hold atoms and bond lengths (WP-hold-atoms-bonds): look in the GUI and in the headset not confirmed by the operator; checked on butane/GFN-FF only, not with QM, a real ssh server, or a lesson file that carries a hold. Click-to-hold (Ctrl+Alt) not tried by the operator; a live hold change on a remote run needs a protocol message (now: next start).
+
 ## Calculation panel (docs/WP-compute-unification.md)
 - U4 (host method list, curcuma version in `welcome`), U5 (remote single point/orbitals), U6 (Monte Carlo, needs a curcuma step API), U7 (Hessian) open; the method list ignores the remote host's build.
 - Calculation panel: in 2 of 13 headless runs the first GFN2 single point never reported back (panel busy, all threads idle; not reproduced in 8 later runs). ■ cannot clear it when MainWindow holds no job id (`cancelSinglePoint` returns early). WP section 7.

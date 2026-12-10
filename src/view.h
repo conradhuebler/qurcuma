@@ -165,6 +165,8 @@ public:
     void setOverlaySize(int index, float sizeScale);
     void setOverlayVisible(int index, bool visible);
     void setPrimaryVisible(bool visible);   // hide/show the reference (primary) structure
+    /// Claude Generated (Dec 2026) - mark the atoms (zero-based) and bond lengths a simulation holds.
+    void setHeldMarkers(const QVector<int>& atoms, const QVector<QPair<int, int>>& bonds);
     void setPrimaryTint(const QColor& tint);  // Claude Generated 2026 - see setOverlayWorkspace
     void clearOverlays();
     int overlayCount() const;
@@ -590,6 +592,11 @@ signals:
     /// sources act at once. Claude Generated 2026 (multi-grab).
     void atomForceRequested(int source, int atomIndex, QVector3D force, double alpha, int maxShells);
     void atomGrabReleased(int source);
+    /// Claude Generated (Dec 2026) - Ctrl+Alt+click (or Alt+click) on an atom / a bond: toggle holding it.
+    void holdAtomToggleRequested(int atom);
+    void holdBondToggleRequested(int atom1, int atom2);
+    /// Claude Generated (Dec 2026) - with Alt held, what the hold gesture would hit (-1 = nothing).
+    void holdHoverChanged(int atom, int bondAtom1, int bondAtom2);
     void grabStatusChanged(QString message);
 
     // Claude Generated 2026 - Display-dock sync: emitted when these change via any
@@ -1021,6 +1028,15 @@ private:
     bool m_moveSnapshotTaken = false;     // pre-move undo snapshot taken for this drag
     bool m_emptyPressPending = false;     // left-press on empty space (clears on release)
     bool m_rubberBanding = false;         // box-select drag in progress
+    bool m_holdPressConsumed = false;     // Claude Generated (Dec 2026): the press was a hold toggle
+    int m_holdHoverAtom = -1, m_holdHoverB1 = -1, m_holdHoverB2 = -1; // last holdHoverChanged()
+    /// Claude Generated (Dec 2026) - the hold gesture: Ctrl+Alt+click; plain Alt+click where the window
+    /// manager lets it through (KWin with "Alt" as window-action key moves the window instead).
+    static bool isHoldGesture(Qt::KeyboardModifiers m)
+    {
+        return (m & Qt::AltModifier) && !(m & (Qt::ShiftModifier | Qt::MetaModifier));
+    }
+    void updateHoldHover(const QPoint& pos, Qt::KeyboardModifiers mods);
     QPoint m_rubberStart;                 // box-select anchor (viewport pixels)
     bool m_dragCursorLock = true;         // pin cursor at press point during move-drag
     QPoint m_dragAnchorGlobal;            // global cursor pos to warp back to (cursor lock)

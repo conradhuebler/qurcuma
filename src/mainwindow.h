@@ -645,6 +645,24 @@ private:
     // Claude Generated 2026 - UX stage 5: shared with the viewport context menu.
     QAction* m_centerSelectionAction = nullptr;
     QAction* m_deselectAction = nullptr;
+    // Claude Generated (Dec 2026) - held atoms / bond lengths from the viewer selection (Simulation menu)
+    QAction* m_holdAtomsAction = nullptr;
+    QAction* m_releaseAtomsAction = nullptr;
+    QAction* m_holdBondAction = nullptr;
+    QAction* m_releaseBondAction = nullptr;
+    void updateHoldActions();
+    void updateHeldMarkers(const SimulationConfig& cfg);
+    void changeHeldAtoms(bool hold);
+    void changeHeldBonds(bool hold);
+    // Claude Generated (Dec 2026) - click-based holding (Ctrl+Alt+click in the viewer), live during a run
+    bool applyHoldConfig(const SimulationConfig& cfg, const QString& what);
+    void toggleHeldAtom(int atom);
+    void toggleHeldBond(int atom1, int atom2);
+    void showHoldHover(int atom, int bondAtom1, int bondAtom2);
+    QString m_holdHoverText;  // the hover hint currently in the status bar
+    QString m_lastHoldSpec;   // held atoms|bonds of the panel as last seen (live push on change)
+    QTimer* m_holdPushTimer = nullptr;  // debounces hold edits typed in the panel during a run
+    bool pushHoldsLive(const SimulationConfig& cfg);
     QAction* m_quickPhotoAction = nullptr;
     QActionGroup* m_appModeGroup = nullptr;           // View ▸ Mode radio items
     QMenu* m_viewsMenu = nullptr;                     // View ▸ Views, filled on aboutToShow

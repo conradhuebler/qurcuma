@@ -151,7 +151,7 @@ void testBridge()
         check(mirror && source && mirror->source() == source,
             std::string("bridge.") + p.name() + " mirrors controller." + p.name());
     }
-    check(tables == 14, "SceneController has 14 instance tables (got " + std::to_string(tables) + ")");
+    check(tables == 15, "SceneController has 15 instance tables (got " + std::to_string(tables) + ")");
 
     QVector<SceneController::AtomDatum> atoms = { atom("O", 0), atom("H", 0.96f), atom("H", -0.24f, 0.93f) };
     QVector<SceneController::BondDatum> bonds = { { 0, 1, 1 }, { 0, 2, 1 } };
@@ -176,6 +176,18 @@ void testBridge()
     int sourceBondCount = -1;
     controller.bondInstancing()->instanceBuffer(&sourceBondCount);
     check(bondCount == sourceBondCount && bondCount > 0, "bond mirror has the controller's bond segments");
+
+    // Claude Generated (Dec 2026) - held atoms: one shell each in the mirror; a held bond keeps the segment count
+    controller.setHeld({ 0, 2 }, { { 1, 0 } });
+    int heldCount = -1;
+    bridge.heldHaloInstancing()->instanceBuffer(&heldCount);
+    check(heldCount == 2 && controller.heldAtomsVisible(), "two held atoms give two held shells in the mirror");
+    int heldBondCount = -1;
+    bridge.bondInstancing()->instanceBuffer(&heldBondCount);
+    check(heldBondCount == sourceBondCount, "a held bond is recoloured, not added");
+    controller.setHeld({}, {});
+    bridge.heldHaloInstancing()->instanceBuffer(&heldCount);
+    check(heldCount == 0 && !controller.heldAtomsVisible(), "releasing removes the shells");
 }
 
 void testIndexMapping()
