@@ -33,7 +33,9 @@
 #include <QTextStream>
 #include <QTimer>
 
-#include <sys/resource.h>
+#ifndef _WIN32
+#include <sys/resource.h>  // getrusage: CPU time of the process (POSIX only)
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -94,9 +96,13 @@ QVector<MolAtom> water()
 
 double cpuSeconds()
 {
+#ifdef _WIN32
+    return 0.0;  // no getrusage: the bench modes then print cpu/wall = 0 (the ctest does not use it)
+#else
     rusage u{};
     getrusage(RUSAGE_SELF, &u);
     return u.ru_utime.tv_sec + u.ru_stime.tv_sec + 1e-6 * (u.ru_utime.tv_usec + u.ru_stime.tv_usec);
+#endif
 }
 
 struct Run {
