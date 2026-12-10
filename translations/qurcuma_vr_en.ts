@@ -331,7 +331,7 @@
     </message>
     <message id="vr.simulation.hintIdle">
         <location line="+3"/>
-        <source>MD or Opt starts with the Simulation dock&apos;s settings.</source>
+        <source>MD or Opt starts with the settings of the Calculation panel.</source>
         <translation type="unfinished"></translation>
     </message>
     <message id="vr.structure.nothingLoaded">

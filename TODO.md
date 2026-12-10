@@ -13,7 +13,7 @@ Open code tasks only, at most 3 lines each. Feature wishes: `docs/ROADMAP.md`. P
 
 ## VR
 - VR usability (docs/WP-vr-usability.md): try on the headset; tune `Style.walkSpeeds`, `vignetteMaxOpacity`, `zoomRate`, console pitches; check the vignette with both eyes (stereo indexing in `src/qml/VrVignette.vert` is assumed).
-- Idle hint `vr.simulation.hintIdle` ("MD or Opt starts with the Simulation dock's settings.", `src/qml/VrPanelSimulation.qml`) is outdated once the Calculation panel (branch feature/wavefunction-display) is in main: update the text and both `.ts` files there.
+- VR Simulation panel (`VrPanelSimulation.qml`) still offers only the four old methods and MD/Opt: no single point, no native QM methods, no hold controls (held atoms are drawn in the headset). Decide whether it follows the Calculation panel. The idle hint names the Calculation panel since Dec 10.
 
 ## Simulation
 - Periodic container (`wallPotential` pbc) is a stopgap: no minimum image in the non-bonded terms, occupied target is reflected elastically. Curcuma side: `external/curcuma/docs/WP-PERIODIC-NONBONDED.md`.

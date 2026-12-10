@@ -331,8 +331,8 @@
     </message>
     <message id="vr.simulation.hintIdle">
         <location line="+3"/>
-        <source>MD or Opt starts with the Simulation dock&apos;s settings.</source>
-        <translation>MD oder Opt startet mit den Einstellungen des Simulations-Docks.</translation>
+        <source>MD or Opt starts with the settings of the Calculation panel.</source>
+        <translation>MD oder Opt startet mit den Einstellungen des Calculation-Panels.</translation>
     </message>
     <message id="vr.structure.nothingLoaded">
         <location filename="../src/qml/VrPanelStructure.qml" line="-56"/>

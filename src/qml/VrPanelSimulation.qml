@@ -144,7 +144,7 @@ VrPanel {
                                       //% "Trigger on an atom pulls it."
                                       : qsTrId("vr.simulation.hintControllers"))
                                    : panel.message !== "" ? panel.message
-                                   //% "MD or Opt starts with the Simulation dock's settings."
+                                   //% "MD or Opt starts with the settings of the Calculation panel."
                                    : qsTrId("vr.simulation.hintIdle")
                 color: panel.runState === "Aborted" ? Style.aborted : Style.textDim
                 font.pixelSize: Style.fontSmall
