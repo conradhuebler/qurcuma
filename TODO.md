@@ -11,6 +11,10 @@ Open code tasks only, at most 3 lines each. Feature wishes: `docs/ROADMAP.md`. P
 - Accelerated wavefunction display: fast update on another orbital, another isovalue and structure changes (SCF `-gpu cuda` + `wf_restart` from the last state file, which the job already passes through; grid/mesh on GPU, cache orbitals).
   CPU today: 309 atoms SCF 1.27 s, HOMO grid 0.42 s, density 0.75 s (8.0M points); Cancel cannot stop a running SCF (no in-process stop in curcuma).
 
+## VR
+- VR usability (docs/WP-vr-usability.md): try on the headset; tune `Style.walkSpeeds`, `vignetteMaxOpacity`, `zoomRate`, console pitches; check the vignette with both eyes (stereo indexing in `src/qml/VrVignette.vert` is assumed).
+- Idle hint `vr.simulation.hintIdle` ("MD or Opt starts with the Simulation dock's settings.", `src/qml/VrPanelSimulation.qml`) is outdated once the Calculation panel (branch feature/wavefunction-display) is in main: update the text and both `.ts` files there.
+
 ## Simulation
 - Periodic container (`wallPotential` pbc) is a stopgap: no minimum image in the non-bonded terms, occupied target is reflected elastically. Curcuma side: `external/curcuma/docs/WP-PERIODIC-NONBONDED.md`.
 - Lessons: result/target fields reserved in the schema, not implemented; no barostat, "pressure" is wall volume only.

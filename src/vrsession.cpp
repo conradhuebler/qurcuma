@@ -18,6 +18,7 @@
 #include "vrsession.h"
 
 #include "scenecontroller.h"
+#include "vrtranslation.h"
 #include "xrscenebridge.h"
 
 #include <QQmlComponent>
@@ -43,6 +44,10 @@ bool VrSession::start()
     if (!m_scene)
         return false;
 
+    // Before the QML is created, so the panels open in the chosen language. install() returns "en"
+    // when the chosen .qm cannot be loaded; languageChanged then tells the listeners.
+    const QString requestedLanguage = m_language;
+    m_language = VrTranslation::install(m_language);
     m_instancing = new XrSceneBridge(m_scene, this);
     m_engine = std::make_unique<QQmlEngine>();
     m_engine->rootContext()->setContextProperty(QStringLiteral("controller"), m_scene);
@@ -57,6 +62,8 @@ bool VrSession::start()
         return false;
     }
     m_root->setParent(m_engine.get());
+    if (m_language != requestedLanguage)
+        emit languageChanged();
     return true;
 }
 
@@ -118,12 +125,13 @@ void VrSession::setStatus(int frame, int frameCount, bool playing, const QString
     emit statusChanged();
 }
 
-void VrSession::setSimulationStatus(bool paused, const QString& message)
+void VrSession::setSimulationStatus(bool paused, const QString& message, bool aborted)
 {
-    if (paused == m_simulationPaused && message == m_simulationMessage)
+    if (paused == m_simulationPaused && message == m_simulationMessage && aborted == m_simulationAborted)
         return;
     m_simulationPaused = paused;
     m_simulationMessage = message;
+    m_simulationAborted = aborted;
     emit simulationStatusChanged();
 }
 
@@ -227,4 +235,45 @@ void VrSession::setHandInput(bool on)
         return;
     m_handInput = on;
     emit handInputChanged();
+}
+
+// Claude Generated 2026 - Comfort levels of the headset (walking speed, text size), 0..2 each.
+void VrSession::setWalkSpeedLevel(int level)
+{
+    level = qBound(0, level, 2);
+    if (level == m_walkSpeedLevel)
+        return;
+    m_walkSpeedLevel = level;
+    emit walkSpeedLevelChanged();
+}
+
+void VrSession::setTextSizeLevel(int level)
+{
+    level = qBound(0, level, 2);
+    if (level == m_textSizeLevel)
+        return;
+    m_textSizeLevel = level;
+    emit textSizeLevelChanged();
+}
+
+// Claude Generated 2026 - Language of the headset panels. While a session runs the translator is
+// swapped and every qsTrId binding re-evaluated; otherwise start() installs it.
+void VrSession::setLanguage(const QString& code)
+{
+    if (code == m_language)
+        return;
+    m_language = code;
+    if (m_engine) {
+        m_language = VrTranslation::install(code);
+        m_engine->retranslate();
+    }
+    emit languageChanged();
+}
+
+QVariantList VrSession::languages() const
+{
+    QVariantList list;
+    for (const QString& code : VrTranslation::availableLanguages())
+        list.append(QVariantMap { { "code", code }, { "name", VrTranslation::nativeName(code) } });
+    return list;
 }

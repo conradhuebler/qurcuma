@@ -481,11 +481,48 @@ add_executable(qurcuma
     resources.qrc
 )
 
+# Claude Generated 2026 - The headset panels need their texts: qsTrId("vr.<panel>.<item>") returns the
+# bare ID when no .qm is loaded (the English text exists only in the .ts), so without the Linguist tools
+# (Debian/Ubuntu: qt6-l10n-tools) VR is left out instead of building a headset that shows IDs.
 if(TARGET Qt6::Quick3DXr)
+    find_package(Qt6 QUIET COMPONENTS LinguistTools)
+    if(NOT TARGET Qt6::lrelease OR NOT TARGET Qt6::lupdate)
+        message(STATUS "qurcuma: VR off: Qt6 LinguistTools (lrelease/lupdate) not found; "
+                       "the headset panels would show text IDs without their .qm files")
+    endif()
+endif()
+
+if(TARGET Qt6::Quick3DXr AND TARGET Qt6::lrelease AND TARGET Qt6::lupdate)
     target_sources(qurcuma PRIVATE src/vrsession.cpp src/vrsession.h)  # Claude Generated 2026 - OpenXR session
     target_sources(qurcuma PRIVATE src/xrscenebridge.cpp src/xrscenebridge.h)  # Claude Generated 2026 - mirrored tables for the headset
     target_link_libraries(qurcuma PRIVATE Qt6::Quick3DXr)
     target_compile_definitions(qurcuma PRIVATE QURCUMA_HAS_XR)
+
+    # Claude Generated 2026 - Languages of the headset panels (src/vrtranslation.*). The VR QML marks
+    # texts with qsTrId("vr.<panel>.<item>") and the English text in a "//%" comment. lrelease builds
+    # translations/qurcuma_vr_<code>.ts into :/i18n/qurcuma_vr_<code>.qm, keyed by ID (-idbased: needed
+    # by Qt 6.8's lrelease, a deprecated no-op in newer ones). lupdate and lrelease are separate calls
+    # because qt_add_translations without SOURCE_TARGETS also scans every target of the project.
+    # Refresh the .ts files from the VR QML only: cmake --build <dir> --target update_vr_translations
+    target_sources(qurcuma PRIVATE src/vrtranslation.cpp src/vrtranslation.h)
+    file(GLOB QURCUMA_VR_QML CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/Vr*.qml ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/viewerxr.qml)
+    set(QURCUMA_VR_TS translations/qurcuma_vr_en.ts translations/qurcuma_vr_de.ts)
+    qt_add_lupdate(
+        TS_FILES ${QURCUMA_VR_TS}
+        SOURCES ${QURCUMA_VR_QML}
+        LUPDATE_TARGET update_vr_translations
+        NO_GLOBAL_TARGET)
+    qt_add_lrelease(
+        TS_FILES ${QURCUMA_VR_TS}
+        LRELEASE_TARGET qurcuma_vr_lrelease
+        QM_FILES_OUTPUT_VARIABLE QURCUMA_VR_QM
+        OPTIONS -idbased
+        NO_GLOBAL_TARGET)
+    qt_add_resources(qurcuma qurcuma_vr_i18n
+        PREFIX /i18n
+        BASE ${CMAKE_CURRENT_BINARY_DIR}
+        FILES ${QURCUMA_VR_QM})
 endif()
 
 target_compile_definitions(qurcuma PRIVATE

@@ -71,6 +71,14 @@ public:
     // Claude Generated 2026 - VR input: false = controllers (ray + trigger), true = tracked hands (pinch)
     bool vrHandInput() const;
     void setVrHandInput(bool on);
+    // Claude Generated 2026 - VR comfort: walking speed 0 slow / 1 normal / 2 fast, text size 0..2
+    int vrWalkSpeedLevel() const;
+    void setVrWalkSpeedLevel(int level);
+    int vrTextSizeLevel() const;
+    void setVrTextSizeLevel(int level);
+    // Claude Generated 2026 - VR panel language code ("en", "de"); empty = not chosen yet (system language)
+    QString vrLanguage() const;
+    void setVrLanguage(const QString& code);
 
     // Claude Generated 2026 - "Use Invocation Directory" preference.
     // When enabled, the directory from which qurcuma was launched

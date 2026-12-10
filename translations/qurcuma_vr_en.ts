@@ -1,0 +1,729 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="en_US">
+<context>
+    <name></name>
+    <message id="vr.menu.simulation">
+        <location filename="../src/qml/VrMenuBar.qml" line="+35"/>
+        <location filename="../src/qml/VrPanelSimulation.qml" line="+40"/>
+        <source>Simulation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.menu.structure">
+        <location line="+8"/>
+        <location filename="../src/qml/VrPanelStructure.qml" line="+20"/>
+        <source>Structure</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.menu.view">
+        <location line="+8"/>
+        <location filename="../src/qml/VrPanelHelp.qml" line="+138"/>
+        <location filename="../src/qml/VrPanelTutorial.qml" line="+60"/>
+        <location line="+21"/>
+        <location line="+34"/>
+        <location filename="../src/qml/VrPanelView.qml" line="+34"/>
+        <source>View</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.menu.help">
+        <location line="+13"/>
+        <location filename="../src/qml/VrPanelTutorial.qml" line="-34"/>
+        <location line="+34"/>
+        <location line="+147"/>
+        <source>Help</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.menu.tutorial">
+        <location line="+8"/>
+        <location filename="../src/qml/VrPanelHelp.qml" line="+20"/>
+        <location filename="../src/qml/VrPanelTutorial.qml" line="-95"/>
+        <source>Tutorial</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.common.cancel">
+        <location filename="../src/qml/VrNumberPad.qml" line="+52"/>
+        <source>Cancel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.keypad.typeValue">
+        <location line="+52"/>
+        <source>Type a value, then %1.</source>
+        <extracomment>%1 is the label of the OK button</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.common.ok">
+        <location line="+0"/>
+        <location line="+39"/>
+        <source>OK</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.keypad.outOfRange">
+        <location line="-36"/>
+        <source>Out of range: %1</source>
+        <extracomment>%1 says which values fit, e.g. &quot;0 K or more&quot;</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.files.title">
+        <location filename="../src/qml/VrPanelFiles.qml" line="+28"/>
+        <source>Open structure</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.common.close">
+        <location line="+6"/>
+        <location filename="../src/qml/VrPanelHelp.qml" line="+7"/>
+        <location filename="../src/qml/VrPanelTutorial.qml" line="+14"/>
+        <source>Close</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.files.empty">
+        <location line="+51"/>
+        <source>No folders or structure files here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.files.up">
+        <location line="+13"/>
+        <source>Up</source>
+        <extracomment>parent folder</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.files.page">
+        <location line="+15"/>
+        <source>Page %1 / %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.key.pinch">
+        <location filename="../src/qml/VrPanelHelp.qml" line="-142"/>
+        <source>Pinch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.pinchButton">
+        <location line="+3"/>
+        <source>on a button presses it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.key.pinchMolecule">
+        <location line="+4"/>
+        <source>Pinch molecule</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.pinchMolecule">
+        <location line="+3"/>
+        <source>hold: it moves and turns with your hand</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.key.bothHands">
+        <location line="+4"/>
+        <source>Both hands</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.bothHands">
+        <location line="+3"/>
+        <source>pinch it, pull apart / together: resize</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.key.pinchAtom">
+        <location line="+4"/>
+        <source>Pinch atom (MD)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.pinchAtom">
+        <location line="+3"/>
+        <source>while a simulation runs: pull it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.key.quickPinch">
+        <location line="+4"/>
+        <source>Quick pinch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.quickPinch">
+        <location line="+3"/>
+        <source>on an atom selects it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.key.pinchHandle">
+        <location line="+4"/>
+        <source>Pinch handle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.pinchHandle">
+        <location line="+3"/>
+        <source>the bar below a panel: move the panel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.backToControllers">
+        <location line="+6"/>
+        <source>on a controller: back to controllers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.key.pointTrigger">
+        <location line="+6"/>
+        <source>Point + Trigger</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.pressButton">
+        <location line="+3"/>
+        <source>on a button presses it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.key.triggerMolecule">
+        <location line="+4"/>
+        <source>Trigger on molecule</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.moveMolecule">
+        <location line="+3"/>
+        <source>hold: move it (no simulation)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.key.holdGrip">
+        <location line="+4"/>
+        <source>Hold Grip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.turnMolecule">
+        <location line="+3"/>
+        <source>turn your hand: the molecule turns</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.key.rightStickUpDown">
+        <location line="+4"/>
+        <source>Right stick ↕</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.zoom">
+        <location line="+3"/>
+        <source>molecule larger / smaller</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.key.bothGrips">
+        <location line="+4"/>
+        <source>Both Grips</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.resize">
+        <location line="+3"/>
+        <source>pull apart / together: resize</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.select">
+        <location line="+6"/>
+        <source>selects the atom under the ray</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.key.triggerAtom">
+        <location line="+4"/>
+        <source>Trigger on atom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.pullAtom">
+        <location line="+3"/>
+        <source>while a simulation runs: pull it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.key.triggerHandle">
+        <location line="+4"/>
+        <source>Trigger on handle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.movePanel">
+        <location line="+3"/>
+        <source>the bar below a panel: move it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.hidePanels">
+        <location line="+6"/>
+        <source>hides / shows all panels</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.key.leftStick">
+        <location line="+4"/>
+        <source>Left stick</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.walk">
+        <location line="+4"/>
+        <source>walk where you look (speed: %1)</source>
+        <extracomment>%1 is the View panel&apos;s name</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.key.rightStickLeftRight">
+        <location line="+4"/>
+        <source>Right stick ↔</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.turnYourself">
+        <location line="+3"/>
+        <source>turn yourself by 45°</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.title">
+        <location line="+4"/>
+        <source>How to use</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.hands.intro">
+        <location line="+25"/>
+        <source>Both hands work the same. The dot between thumb and index finger shows where a pinch lands.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.help.controllers.intro">
+        <location line="+2"/>
+        <source>Both controllers work the same – use either hand. Only the sticks differ.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.simulation.running">
+        <location filename="../src/qml/VrPanelSimulation.qml" line="-14"/>
+        <source>Running</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.simulation.paused">
+        <location line="+3"/>
+        <source>Paused</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.simulation.aborted">
+        <location line="+3"/>
+        <source>Aborted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.simulation.finished">
+        <location line="+3"/>
+        <source>Finished</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.simulation.idle">
+        <location line="+2"/>
+        <source>Idle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.simulation.resume">
+        <location line="+56"/>
+        <source>Resume</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.common.pause">
+        <location line="+2"/>
+        <location filename="../src/qml/VrPanelStructure.qml" line="+62"/>
+        <source>Pause</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.simulation.stop">
+        <location line="+7"/>
+        <source>Stop</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.simulation.grabStrength">
+        <location line="+31"/>
+        <source>Grab strength</source>
+        <extracomment>how strongly a pulled atom follows the hand</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.simulation.hintHands">
+        <location line="+10"/>
+        <source>Pinch and hold an atom to pull it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.simulation.hintControllers">
+        <location line="+2"/>
+        <source>Trigger on an atom pulls it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.simulation.hintIdle">
+        <location line="+3"/>
+        <source>MD or Opt starts with the Simulation dock&apos;s settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.nothingLoaded">
+        <location filename="../src/qml/VrPanelStructure.qml" line="-56"/>
+        <source>nothing loaded</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.frame">
+        <location line="+3"/>
+        <source>Frame %1 / %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.single">
+        <location line="+2"/>
+        <source>single structure</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.unsaved">
+        <location line="+17"/>
+        <source>unsaved structure</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.none">
+        <location line="+2"/>
+        <source>no structure</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.previous">
+        <location line="+24"/>
+        <source>Prev</source>
+        <extracomment>previous frame</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.play">
+        <location line="+10"/>
+        <source>Play</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.next">
+        <location line="+8"/>
+        <source>Next</source>
+        <extracomment>next frame</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.selected">
+        <location line="+14"/>
+        <source>Selected</source>
+        <extracomment>label of the selected atom(s)</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.noSelection">
+        <location line="+12"/>
+        <source>none (A / X on an atom)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.closeFiles">
+        <location line="+11"/>
+        <source>Close file browser</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.structure.openFiles">
+        <location line="+2"/>
+        <source>Open structure…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.welcome.title">
+        <location filename="../src/qml/VrPanelTutorial.qml" line="-150"/>
+        <source>Welcome</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.welcome.text">
+        <location line="+3"/>
+        <source>This short tour shows the basic controls. Both controllers work the same – use either hand.
+
+Try it right away: point the ray at &quot;%1&quot; below and pull the trigger (index finger).</source>
+        <extracomment>%1 is the label of the Next button</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.rotate.title">
+        <location line="+3"/>
+        <source>Turn the molecule</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.rotate.text">
+        <location line="+2"/>
+        <source>Hold the grip button (middle finger) and turn your hand. The molecule turns along.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.carry.title">
+        <location line="+3"/>
+        <source>Move the molecule</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.carry.text">
+        <location line="+2"/>
+        <source>Point at the molecule, hold the trigger and move the controller. Let go to drop it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.zoom.title">
+        <location line="+3"/>
+        <source>Zoom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.zoom.text">
+        <location line="+2"/>
+        <source>Push the right stick forward to make the molecule larger, pull it back to make it smaller.
+
+Or hold both grips and pull your hands apart or together.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.select.title">
+        <location line="+3"/>
+        <source>Select an atom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.select.text">
+        <location line="+2"/>
+        <source>Point at an atom – a bright shell shows it – and press A or X. Selected atoms pulse.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.walk.title">
+        <location line="+3"/>
+        <source>Walk</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.walk.text">
+        <location line="+3"/>
+        <source>Tilt the left stick to move where you look. A slight tilt is slow.
+
+Too fast or too slow? %1 changes it.</source>
+        <extracomment>%1 is the menu path View ▸ Speed</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.speed">
+        <location line="+0"/>
+        <location filename="../src/qml/VrPanelView.qml" line="+76"/>
+        <source>Speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.turn.title">
+        <location line="+3"/>
+        <source>Turn yourself</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.turn.text">
+        <location line="+2"/>
+        <source>Push the right stick left or right to turn by 45°.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.panels.title">
+        <location line="+3"/>
+        <source>Panels</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.panels.text">
+        <location line="+2"/>
+        <source>Press B or Y to hide the panels, then once more to bring them back.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.panelMove.title">
+        <location line="+3"/>
+        <source>Move a panel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.panelMove.text">
+        <location line="+2"/>
+        <source>Point at the bar below a panel, hold the trigger and point elsewhere. The panel follows.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.done.title">
+        <location line="+3"/>
+        <source>Done!</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.controllers.done.text">
+        <location line="+3"/>
+        <source>Lost the molecule? %1 puts everything in front of you again.
+
+&quot;%2&quot; in the menu bar lists all controls.</source>
+        <extracomment>%1 is the menu path View ▸ Recenter, %2 the Help button</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.recenter">
+        <location line="+0"/>
+        <location line="+34"/>
+        <location filename="../src/qml/VrPanelView.qml" line="-52"/>
+        <source>Recenter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.welcome.title">
+        <location line="-29"/>
+        <source>Welcome</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.welcome.text">
+        <location line="+3"/>
+        <source>This short tour shows the hand controls. Both hands work the same.
+
+Try it right away: touch &quot;%1&quot; below and pinch (thumb and index finger together).</source>
+        <extracomment>%1 is the label of the Next button</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.carry.title">
+        <location line="+3"/>
+        <source>Hold the molecule</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.carry.text">
+        <location line="+2"/>
+        <source>Reach for the molecule, pinch on or near it and hold. It moves and turns with your hand.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.zoom.title">
+        <location line="+3"/>
+        <source>Resize</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.zoom.text">
+        <location line="+2"/>
+        <source>Pinch the molecule with both hands, then pull them apart or together.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.select.title">
+        <location line="+3"/>
+        <source>Select an atom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.select.text">
+        <location line="+2"/>
+        <source>Touch an atom – a bright shell shows it – and pinch quickly. Selected atoms pulse.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.panelMove.title">
+        <location line="+3"/>
+        <source>Move a panel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.panelMove.text">
+        <location line="+2"/>
+        <source>Pinch the bar below a panel and move your hand. The panel follows.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.done.title">
+        <location line="+3"/>
+        <source>Done!</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.hands.done.text">
+        <location line="+3"/>
+        <source>Lost the molecule? %1 puts everything in front of you again.
+
+&quot;%2&quot; in the menu bar lists all controls. B or Y on a controller switches back to controllers.</source>
+        <extracomment>%1 is the menu path View ▸ Recenter, %2 the Help button</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.next">
+        <location line="+10"/>
+        <source>Next</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.skip">
+        <location line="+2"/>
+        <source>Skip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.wellDone">
+        <location line="+107"/>
+        <source>Well done!</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.notDuringSimulation">
+        <location line="+4"/>
+        <source>Not while a simulation runs – %1</source>
+        <extracomment>%1 is the label of the Skip button</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.yourTurn">
+        <location line="+2"/>
+        <source>Your turn – try it now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.back">
+        <location line="+15"/>
+        <source>Back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.tutorial.finish">
+        <location line="+14"/>
+        <source>Finish</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.size">
+        <location filename="../src/qml/VrPanelView.qml" line="-19"/>
+        <source>Size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.reset">
+        <location line="+13"/>
+        <source>Reset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.speedSlow">
+        <location line="+61"/>
+        <source>Slow</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.speedNormal">
+        <location line="+2"/>
+        <source>Normal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.speedFast">
+        <location line="+2"/>
+        <source>Fast</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.textSize">
+        <location line="+6"/>
+        <source>Text size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.textNormal">
+        <location line="+3"/>
+        <source>Normal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.textLarge">
+        <location line="+2"/>
+        <source>Large</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.textExtraLarge">
+        <location line="+3"/>
+        <source>XL</source>
+        <extracomment>extra large text</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.language">
+        <location line="+7"/>
+        <source>Language</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.controllers">
+        <location line="+14"/>
+        <source>Controllers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.view.hands">
+        <location line="+8"/>
+        <source>Hands</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.keypad.maxTemperature">
+        <location filename="../src/qml/VrScene.qml" line="+482"/>
+        <source>Max temperature</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.keypad.minTemperature">
+        <location line="+2"/>
+        <source>Min temperature</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.keypad.aboveMinimum">
+        <location line="+8"/>
+        <source>above the minimum (%1 K)</source>
+        <extracomment>%1 is the minimum temperature in kelvin</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.keypad.zeroOrMore">
+        <location line="+2"/>
+        <source>0 K or more</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.temperature.title">
+        <location filename="../src/qml/VrTemperatureSlider.qml" line="+67"/>
+        <source>Temperature</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.temperature.max">
+        <location line="+7"/>
+        <source>max</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.temperature.min">
+        <location line="+102"/>
+        <source>min</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message id="vr.temperature.system">
+        <location line="+22"/>
+        <source>system</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+</TS>

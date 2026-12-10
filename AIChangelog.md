@@ -45,6 +45,17 @@ Newest first; one line per fact. Entries from August 2026 and earlier: [docs/cha
 - **Größenwarnung** beim Start ab etwa 350 Basisfunktionen; Stop verwirft nur das Ergebnis (curcumas SCF lässt sich nicht anhalten).
 - **Export geprüft**: unabhängiges numpy-Skript auf 15 Dateien (C^T S C − 1 ≤ 1,2e-12, tr(PS) = Elektronen, gespeicherte Dichte = Orbitale); keine Unstimmigkeit in curcumas Export. `test_wavefunction` mit 5 QM-Dateien (ψ und ρ gegen numpy), `test_curcumajob` (HF, UB3LYP, TPSS-Ablehnung), GUI headless (Koffein HF/B3LYP, Wasser-Kation, GFN2 unverändert). Nicht geprüft: Aussehen durch den Operator, GPU, größere Moleküle.
 - **Methodenkatalog korrigiert**: `hf-3c` ist in diesem curcuma die native Methode, nicht ORCA.
+## Dezember 2026 - Nacharbeiten zu PR #5 (VR)
+
+- **VR-Übersetzungen im Build**: `.qm` per `qt_add_lrelease` mit `-idbased` (Qt 6.8 braucht es für `qsTrId`); `update_vr_translations` scannt nur die VR-QML (vorher zog `update_translations` 2060 Desktop-Texte in die `.ts`); ohne Linguist-Werkzeuge bleibt VR mit Hinweis aus, statt dass Configure scheitert. Geprüft mit Qt 6.12: Configure mit und ohne LinguistTools, `.qm` per `lconvert` (135 IDs je Sprache), `.ts` nach dem Update unverändert. Nicht geprüft: Qt 6.8, Build von qurcuma, Headset.
+- **VR-Tutorial behält den Schritt**: „Tutorial“ in der Menüleiste öffnet es wieder beim aktuellen Schritt (`VrScene.resumeTutorial`), vorher begann es nach einem Abstecher in die Hilfe bei Schritt 1; nur „Start“ in der Hilfe, der Desktop und ein beendeter Durchgang fangen von vorn an. Geprüft: qmllint (keine neuen Warnungen). Nicht geprüft: Ablauf im Headset und in `spikes/vr_preview`.
+- **VR-Sprache auf dem Desktop stimmt**: fällt `VrSession::start()` mangels `.qm` auf Englisch zurück, meldet es `languageChanged`, und `setVrActive` übernimmt die echte Sprache in Menü und `Settings`. Geprüft: `vrsession.cpp`, `view.cpp` mit `-fsyntax-only` (Qt 6.12, XR an). Nicht geprüft: Link, Lauf mit fehlender `.qm`.
+
+## Dezember 2026 - VR-Sprachen
+
+- **VR-Panels übersetzbar**: alle Texte als `qsTrId` mit englischem Standardtext, Qt-Übersetzungsdateien `translations/qurcuma_vr_en.ts` / `_de.ts` (135 Texte, Deutsch vollständig, in der Du-Form), eingebaut unter `:/i18n`; eine `.qm` in `translations/` neben dem Programm hat Vorrang. Sprache über Ansicht ▸ VR Language und die Zeile Sprache im View-Panel, gespeichert in `Settings`.
+- **Abbruch-Erkennung im Simulation-Panel**: Flag `simulationAborted` statt Prüfung auf den englischen Anfang "Aborted" der (übersetzten) Endzeile.
+- Geprüft: Build, qmllint, Panels headless mit deutscher und englischer `.qm`. Nicht geprüft: Headset, Umschalten in laufender Sitzung, Platz der deutschen Texte in den Panels.
 
 ## Dezember 2026 - Lösungsmittelboxen mit Zieldichte
 
@@ -99,6 +110,15 @@ Newest first; one line per fact. Entries from August 2026 and earlier: [docs/cha
 - **GUI headless geprüft** (kwin_wayland, Treiber per LD_PRELOAD, Koffein): Orbitale, Dichte, Entfernen bei geänderter Struktur und Rückkehr, EEQ- und GFN2-Ladungen (im Prozess gerechnet = Datei auf 3 Stellen). Nicht geprüft: Aussehen durch den Operator, Headset, große Strukturen.
 - **Veraltete Konstruktoren von `QDragEnterEvent`/`QDragMoveEvent`** in `MainWindow::forwardDockDragEvent` durch die mit `QPointF` ersetzt (Compiler-Warnung); Andocken per Ziehen danach nicht erneut ausprobiert.
 - **`external/curcuma` lokal auf `feature/wavefunction-restart` (`443df79f`)**, vorher `ec3acaf0`; die CI klont weiter curcuma `master`.
+## November 2026 - VR-Bedienbarkeit nach dem UX-Test
+
+- **VR-Fortbewegung**: Tempo-Stufen Langsam/Normal/Schnell (15/35/90 cm/s, vorher 150), Stick-Kennlinie quadratisch, sanftes Anfahren/Bremsen, Komfort-Vignette beim Gehen (`VrVignette.qml`); Plan und Befunde in [docs/WP-vr-usability.md](docs/WP-vr-usability.md).
+- **VR-Zoom am Molekül**: rechter Stick vor/zurück skaliert um die Molekülmitte, beide Grip-Tasten auseinander/zusammen ebenso.
+- **VR-Molekülgröße**: `moleculeSize` ist jetzt der Durchmesser der Hüllkugel; vorher wurde auf den Radius (`sceneExtent`) eingepasst, das Molekül war doppelt so groß wie angezeigt. Die Preview-Attrappe rechnet `sceneExtent` jetzt wie `SceneController`.
+- **VR-Layout ohne Überdeckung**: Hilfe, Tutorial und Dateibrowser neben dem Molekül; Menüleiste (Griff jetzt rechts) und Konsolen-Panels unter seiner Hüllkugel, Neigungen aus Panelhöhen berechnet.
+- **VR-Lesbarkeit**: Schriften etwa +25 %, Textgröße Normal/Groß/XL (`VrPanelHost.uiScale`); Hilfe kompakt, einzeilig.
+- **VR-Tutorial**: `VrPanelTutorial.qml`, Schritt für Schritt, hakt Schritte bei ausgeführter Geste ab; aus Menüleiste, Hilfe und Desktop (Ansicht ▸ Start VR Tutorial). Desktop-Menüs VR Movement Speed / VR Text Size, gespeichert in `Settings`.
+- Geprüft: Build, qmllint, Panels und Vignette in `spikes/vr_preview`. Nicht geprüft: Headset (Steuerung, Vignette in Stereo, Tutorial-Ablauf).
 
 ## Oktober 2026 - README und Docs
 

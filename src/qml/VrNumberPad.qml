@@ -48,7 +48,8 @@ VrPanel {
 
     headerItems: VrButton {
         height: 36
-        text: "Cancel"
+        //% "Cancel"
+        text: qsTrId("vr.common.cancel")
         onClicked: pad.cancelled()
     }
 
@@ -97,7 +98,13 @@ VrPanel {
 
     Text {
         width: parent.width
-        text: pad.valid || pad.entry === "" ? "Type a value, then OK." : "Out of range: " + pad.rangeHint
+        text: pad.valid || pad.entry === ""
+              //: %1 is the label of the OK button
+              //% "Type a value, then %1."
+              ? qsTrId("vr.keypad.typeValue").arg(qsTrId("vr.common.ok"))
+              //: %1 says which values fit, e.g. "0 K or more"
+              //% "Out of range: %1"
+              : qsTrId("vr.keypad.outOfRange").arg(pad.rangeHint)
         color: pad.valid || pad.entry === "" ? Style.textDim : Style.aborted
         font.pixelSize: Style.fontSmall
         wrapMode: Text.Wrap
@@ -132,7 +139,8 @@ VrPanel {
 
     VrButton {
         width: parent.width
-        text: "OK"
+        //% "OK"
+        text: qsTrId("vr.common.ok")
         tone: "primary"
         enabled: pad.valid
         onClicked: pad.accepted(pad.value)

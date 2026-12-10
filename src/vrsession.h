@@ -68,6 +68,8 @@ class VrSession : public QObject {
     /// empty while a run is active or before the first one).
     Q_PROPERTY(bool simulationPaused READ simulationPaused NOTIFY simulationStatusChanged)
     Q_PROPERTY(QString simulationMessage READ simulationMessage NOTIFY simulationStatusChanged)
+    /// The last run was aborted (Claude Generated 2026): a flag, because simulationMessage is translated.
+    Q_PROPERTY(bool simulationAborted READ simulationAborted NOTIFY simulationStatusChanged)
     /// Kind of the active run (Claude Generated 2026): "md", "opt", empty while none runs; lights the
     /// MD or Opt button of the Simulation panel.
     Q_PROPERTY(QString simulationMode READ simulationMode NOTIFY simulationStatusChanged)
@@ -85,6 +87,16 @@ class VrSession : public QObject {
     /// true = tracked hands (pinch, direct manipulation, VrHandInput.qml). Written by the desktop menu
     /// and by the headset's View panel.
     Q_PROPERTY(bool handInput READ handInput WRITE setHandInput NOTIFY handInputChanged)
+    /// Comfort (Claude Generated 2026, UX test 2026-10): walking speed of the left stick (index into
+    /// VrStyle.js walkSpeeds: 0 slow, 1 normal, 2 fast) and the panels' text size (index into
+    /// textScales: 0 normal, 1 large, 2 extra large). Written by the desktop menu and the View panel.
+    Q_PROPERTY(int walkSpeedLevel READ walkSpeedLevel WRITE setWalkSpeedLevel NOTIFY walkSpeedLevelChanged)
+    Q_PROPERTY(int textSizeLevel READ textSizeLevel WRITE setTextSizeLevel NOTIFY textSizeLevelChanged)
+    /// Language of the panels (Claude Generated 2026): code of a VrTranslation language ("en", "de").
+    /// Written by the desktop menu and the View panel; the panels switch at once (QQmlEngine::retranslate).
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
+    /// Languages with a translation, [{code, name}] with the name in its own language.
+    Q_PROPERTY(QVariantList languages READ languages CONSTANT)
 public:
     /// Grab sources of the two hands (controllers or tracked hands); 0 is the desktop mouse.
     static constexpr int RightGrabSource = 1;
@@ -124,7 +136,8 @@ public:
     bool simulationPaused() const { return m_simulationPaused; }
     QString simulationMessage() const { return m_simulationMessage; }
     /// Pause state and end line of the run (Claude Generated 2026).
-    void setSimulationStatus(bool paused, const QString& message);
+    void setSimulationStatus(bool paused, const QString& message, bool aborted = false);
+    bool simulationAborted() const { return m_simulationAborted; }
     QString simulationMode() const { return m_simulationMode; }
     void setSimulationMode(const QString& mode);
     QString structureFile() const { return m_structureFile; }
@@ -140,6 +153,15 @@ public:
 
     bool handInput() const { return m_handInput; }
     void setHandInput(bool on);
+    int walkSpeedLevel() const { return m_walkSpeedLevel; }
+    void setWalkSpeedLevel(int level);   // clamped to 0..2
+    int textSizeLevel() const { return m_textSizeLevel; }
+    void setTextSizeLevel(int level);    // clamped to 0..2
+    QString language() const { return m_language; }
+    void setLanguage(const QString& code);
+    QVariantList languages() const;
+    /// Open the guided tutorial in the headset (desktop View ▸ Start VR Tutorial). Claude Generated 2026.
+    Q_INVOKABLE void startTutorial() { emit tutorialRequested(); }
 
     QString currentDir() const { return m_currentDir; }
     QVariantList entries() const { return m_entries; }
@@ -178,6 +200,11 @@ signals:
     void simulationStatusChanged();
     void surroundingsChanged();
     void handInputChanged();
+    void walkSpeedLevelChanged();
+    void textSizeLevelChanged();
+    void languageChanged();
+    /// The headset scene opens its tutorial at the first step.
+    void tutorialRequested();
     void structureChanged();
 
 private:
@@ -201,6 +228,7 @@ private:
     double m_grabStrength = 0.0;
     bool m_simulationPaused = false;
     QString m_simulationMessage;
+    bool m_simulationAborted = false;
     QString m_simulationMode;
     QString m_structureFile;
     QString m_structureTitle;
@@ -208,6 +236,9 @@ private:
     QUrl m_surroundings;
     double m_surroundingsScale = 100.0;
     bool m_handInput = false;
+    int m_walkSpeedLevel = 1;
+    int m_textSizeLevel = 0;
+    QString m_language = QStringLiteral("en");
 
     void refreshEntries();
 };
