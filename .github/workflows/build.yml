@@ -27,7 +27,9 @@ jobs:
   build:
     name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Windows (MSVC) takes about an hour since the native QM module is part of curcuma_core;
+    # 60 minutes cancelled it on main without any error (Dec 9, 2026).
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
