@@ -568,11 +568,13 @@ qurcuma_match_curcuma_simd(qurcuma)
 # Claude Generated - OpenMP needed by curcuma_core
 find_package(OpenMP)
 # Claude Generated 2026 - with USE_MKL curcuma links libmkl_gnu_thread, which needs libgomp's GOMP_*
-# symbols but does not list libgomp as a dependency. curcuma adds OpenMP only as compiler flags to its
-# own targets, so a qurcuma test that links curcuma_core without OpenMP failed to link
-# (test_measurements, CI Dec 10, 2026). Hand OpenMP on with curcuma_core.
-if(USE_MKL AND TARGET OpenMP::OpenMP_CXX)
-    target_link_libraries(curcuma_core OpenMP::OpenMP_CXX)
+# symbols but does not list libgomp. On a link line libgomp (from OpenMP) comes before the MKL libraries,
+# and when no object pulled in so far uses OpenMP, --as-needed (Ubuntu's default) drops it: test_measurements
+# and test_curcumaschemas failed to link in CI (Dec 10, 2026). -lgomp appended to curcuma_core's link
+# interface lands after curcuma's "-Wl,--no-as-needed ... -lmkl_core" and stays, as in Intel's link line.
+# curcuma's own CMakeLists does the same since branch ci/blas-mkl-openblas; harmless twice.
+if(USE_MKL AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_link_libraries(curcuma_core -lgomp)
 endif()
 target_link_libraries(qurcuma PRIVATE
 qurcuma_core  # Claude Generated 2026 - tool registry + log hub
