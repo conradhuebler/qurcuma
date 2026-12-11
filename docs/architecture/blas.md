@@ -11,7 +11,7 @@ Windows and macOS.
 |---|---|---|---|
 | Linux AppImage | oneMKL 2026.2 from Intel's apt repository (`intel-oneapi-mkl-core-devel-2026.2`), threaded layer `mkl_gnu_thread` on libgomp | `-DUSE_MKL=ON`, `MKLROOT` | copied unchanged into `usr/lib` (see below), licence in `usr/share/licenses/oneMKL/` |
 | Windows zip (MSVC) | OpenBLAS 0.3.34 release zip `OpenBLAS-0.3.34-x64.zip` (pthreads, DYNAMIC_ARCH), pinned by SHA-256 | `-DUSE_BLAS=ON -DBLA_VENDOR=OpenBLAS -DCMAKE_PREFIX_PATH=<zip>` | `CMakeLists.txt` installs `libopenblas.dll` next to `qurcuma.exe`, licence in `licenses/` |
-| macOS zip (Apple Silicon) | Homebrew `openblas` (version of the day) | as Windows, prefix `$(brew --prefix openblas)` | `macdeployqt` copies it and its gfortran runtime into `Contents/Frameworks` |
+| macOS zip (Apple Silicon) | Homebrew `openblas` (version of the day; 0.3.34 on Dec 10, 2026, an OpenMP build on libomp) | as Windows, prefix `$(brew --prefix openblas)` | `macdeployqt` copies it and its gfortran runtime into `Contents/Frameworks` |
 
 Before Dec 10, 2026 no CI build set `USE_BLAS` or `USE_MKL`: Linux shipped Ubuntu's reference `libblas.so.3`
 (no LAPACK in the AppImage), macOS linked Apple Accelerate through FindBLAS, Windows no BLAS at all, and the
@@ -50,3 +50,19 @@ libraries inside it: Linux with `/opt/intel` moved away and three MKL code paths
 default, AVX2, SSE4_2), Windows with only the system directories on `PATH`, macOS with the test binary pointed
 at the bundle's `Frameworks`. Its first line names the BLAS the process resolved (`qurcuma::blasDescription()`),
 the line after the jobs shows that "1 thread" reached the library.
+
+## Measured (CI runs of branch `ci/blas-mkl-openblas`, Dec 10-11, 2026)
+
+| Package | before | with BLAS | test_curcumajob in the package reports |
+|---|---|---|---|
+| Linux AppImage | 283.2 MB | 435.6 MB (MKL files 506 MB unpacked) | oneMKL 2026.2, 2 threads, 1 after the jobs; AMD EPYC runner: `libmkl_def` |
+| Windows zip | 53.9 MB | 66.7 MB | OpenBLAS 0.3.34 Zen, pthreads, 4 threads, 1 after the jobs |
+| macOS zip | 49.8 MB | 57.6 MB | OpenBLAS 0.3.34 neoversen1, OpenMP (Apple M2 Pro runner) |
+
+Added CI time: Linux 44 s (oneMKL install) + 16 s (smoke test), Windows 8 s, macOS 13 s. For the OpenMP build the
+count printed after the jobs is the main thread's OpenMP default; the job thread's own setting is not visible there.
+
+Speed (curcuma AppImage, same core as qurcuma; GFN2 on a 231-atom complex, Ryzen 9 9950X3D, where MKL runs its
+generic kernels; two runs each, same energy): without BLAS / with oneMKL, single point 1.07 / 0.73 s (1 thread) and
+0.80 / 0.41 s (16 threads), 20 fs MD 20.0 / 16.0 s and 11.2 / 7.1 s. Not measured on an Intel CPU or for qurcuma's
+own GUI path.

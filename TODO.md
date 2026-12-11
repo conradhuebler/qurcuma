@@ -37,7 +37,7 @@ Open code tasks only, at most 3 lines each. Feature wishes: `docs/ROADMAP.md`. P
 - Periodic step stalls of GPU GFN-FF MD on the server (urea-water: every 10th step 720 to 840 ms): cause open, work package for the GPU machine in `docs/WP-remote-step-stalls.md`.
 
 ## Build / CI
-- BLAS in the CI packages (docs/architecture/blas.md): AppImage size with oneMKL; MKL on AMD CPUs runs its generic kernels; the OpenBLAS packages were only started in CI. Operator: start the three packages on real machines.
+- BLAS in the CI packages (docs/architecture/blas.md): AppImage 283 -> 436 MB with oneMKL; MKL on AMD CPUs runs its generic kernels; all three packages were only started in CI (test binary, not the GUI). Operator: start them on real machines.
 - Windows package (Qt DLLs, VC++ runtime) and the macOS build of qurcuma were built in CI but never started on a real machine; the macOS CI job was cancelled without a runner twice (Dec 8).
 
 ## Docs / repository
